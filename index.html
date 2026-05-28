@@ -1,0 +1,2566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HomeScape 3D | Modern Architecture Platform</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        skin: {
+                            light: '#fdfbf7', // Off-white / light skin
+                            DEFAULT: '#f4ebe1', // Skin / beige
+                            dark: '#e3d5c8'
+                        },
+                        grey: {
+                            light: '#f3f4f6',
+                            DEFAULT: '#9ca3af',
+                            dark: '#4b5563'
+                        },
+                        primary: '#3b82f6',
+                        accent: '#8b5cf6',
+                        darkText: '#1f2937'
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Space Grotesk', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- Fonts & Icons -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    
+    <!-- HTML2PDF Library for Blueprint Generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <style>
+        :root {
+            --glass-bg: rgba(255, 255, 255, 0.75);
+            --glass-border: rgba(0, 0, 0, 0.1);
+            --glass-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.07);
+        }
+        
+        body {
+            background-color: #fdfbf7; 
+            color: #1f2937; 
+            overflow-x: hidden;
+            user-select: none;
+        }
+
+        /* Custom Scrollbar - Light Theme */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #fdfbf7; }
+        ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+
+        .glass-panel {
+            background: var(--glass-bg);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+            box-shadow: var(--glass-shadow);
+        }
+
+        .view-section { display: none; min-height: 100vh; width: 100%; }
+        .view-section.active { display: block; animation: fadeIn 0.5s ease-out; }
+        .view-section:not(.active) { display: none !important; }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* 3D Canvas */
+        #webgl-canvas {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            z-index: 1; display: none;
+        }
+
+        #editor-ui {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 10; pointer-events: none; display: none;
+        }
+
+        .pointer-events-auto { pointer-events: auto; }
+
+        /* Crosshair */
+        #crosshair {
+            position: fixed; top: 50%; left: 50%; width: 10px; height: 10px;
+            background: #1f2937; border-radius: 50%; transform: translate(-50%, -50%);
+            z-index: 100; display: none; border: 2px solid white;
+        }
+
+        .tool-btn { transition: all 0.2s; color: #4b5563; }
+        .tool-btn:hover { background: rgba(0,0,0,0.05); }
+        .tool-btn.active {
+            background: rgba(59, 130, 246, 0.15);
+            border-color: #3b82f6; color: #3b82f6;
+        }
+
+        /* Hero Background - Light Theme */
+        .hero-bg {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle at 50% 50%, #ffffff 0%, #f4ebe1 100%);
+            z-index: -1; overflow: hidden;
+        }
+        .grid-overlay {
+            position: absolute; width: 200%; height: 200%; top: -50%; left: -50%;
+            background-image: 
+                linear-gradient(rgba(0,0,0,0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0,0,0,0.03) 1px, transparent 1px);
+            background-size: 50px 50px;
+            transform: perspective(500px) rotateX(60deg) translateY(-100px);
+            animation: gridMove 20s linear infinite;
+        }
+        @keyframes gridMove {
+            0% { transform: perspective(500px) rotateX(60deg) translateY(0); }
+            100% { transform: perspective(500px) rotateX(60deg) translateY(50px); }
+        }
+
+        /* Head bobbing animation for realistic walking */
+        @keyframes headBob {
+            0% { transform: translateY(0); }
+            50% { transform: translateY(0.15px); }
+            100% { transform: translateY(0); }
+        }
+        .walking-bob { animation: headBob 0.5s infinite ease-in-out; }
+    </style>
+</head>
+<body>
+
+    <!-- ==================== LANDING PAGE ==================== -->
+    <div id="landing-view" class="view-section active relative">
+        <div class="hero-bg"><div class="grid-overlay"></div></div>
+        
+        <nav class="fixed w-full z-50 glass-panel border-b border-black/5">
+            <div class="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
+                <div class="flex items-center gap-3 cursor-pointer">
+                    <div class="w-8 h-8 rounded bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center shadow-md">
+                        <i class="fa-solid fa-cube text-white"></i>
+                    </div>
+                    <span class="font-display font-bold text-xl tracking-wide text-darkText">HomeScape 3D</span>
+                </div>
+                <div class="hidden md:flex gap-8 text-sm font-medium text-gray-600">
+                    <a href="#" class="hover:text-blue-600 transition">Features</a>
+                    <a href="#" class="hover:text-blue-600 transition">Catalog</a>
+                </div>
+                <div class="flex gap-4">
+                    <button onclick="switchView('auth-view')" class="text-sm font-medium text-gray-700 hover:text-blue-600 transition">Log In</button>
+                    <button onclick="switchView('auth-view')" class="bg-darkText text-white px-5 py-2 rounded-full text-sm font-semibold hover:bg-black transition shadow-lg">Get Started</button>
+                </div>
+            </div>
+        </nav>
+
+        <div class="pt-32 pb-20 px-6 max-w-7xl mx-auto text-center relative z-10">
+            <div class="inline-block glass-panel px-4 py-1.5 rounded-full text-xs font-semibold text-blue-600 mb-6 border border-blue-500/30 bg-white/50">
+                <i class="fa-solid fa-sparkles mr-2"></i> Ultimate Architecture Engine 2.0
+            </div>
+            <h1 class="text-5xl md:text-7xl font-display font-bold mb-6 leading-tight text-darkText">
+                Design Your Future Home <br>
+                <span class="text-transparent bg-clip-text bg-gradient-to-r from-blue-500 to-purple-600">In Real-Time 3D</span>
+            </h1>
+            <p class="text-gray-600 text-lg md:text-xl max-w-2xl mx-auto mb-10">
+                A premium platform with 20+ smart categories, multi-floor roof building, advanced FPP walkthrough physics, and a complete smart search catalog.
+            </p>
+            <button onclick="switchView('auth-view')" class="bg-gradient-to-r from-blue-600 to-purple-600 text-white px-8 py-4 rounded-full font-semibold text-lg hover:shadow-[0_0_20px_rgba(59,130,246,0.4)] transition-all">
+                Start Designing Now <i class="fa-solid fa-arrow-right ml-2"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== AUTH PAGE ==================== -->
+    <div id="auth-view" class="view-section relative">
+        <div class="hero-bg"><div class="grid-overlay"></div></div>
+        <div class="min-h-screen w-full flex items-center justify-center px-4 py-10 relative z-10">
+            <div class="glass-panel bg-white/80 w-full max-w-md p-8 rounded-3xl max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl border border-gray-200">
+                <div class="text-center mb-8">
+                    <div class="w-12 h-12 mx-auto rounded bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center mb-4 shadow-md">
+                        <i class="fa-solid fa-cube text-white text-xl"></i>
+                    </div>
+                    <h2 class="text-2xl font-display font-bold text-darkText" id="auth-title">Welcome Back</h2>
+                </div>
+
+                <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
+                    <input type="text" id="auth-user" required class="w-full bg-skin-light border border-gray-300 rounded-xl px-4 py-3 text-darkText focus:outline-none focus:border-blue-500 transition" placeholder="Username" value="Prashant">
+                    <input type="password" required class="w-full bg-skin-light border border-gray-300 rounded-xl px-4 py-3 text-darkText focus:outline-none focus:border-blue-500 transition" placeholder="Password" value="password123">
+                    <button type="submit" class="w-full bg-darkText text-white font-semibold rounded-xl px-4 py-3 hover:bg-black transition mt-4 shadow-lg">Log In</button>
+                    <p class="text-center text-sm text-gray-500 mt-4">New here? <button type="button" onclick="toggleAuthMode('signup')" class="text-blue-600 hover:text-blue-500 font-medium">Sign up</button></p>
+                </form>
+
+                <form id="signup-form" onsubmit="handleSignup(event)" class="space-y-4 hidden">
+                    <input type="text" id="signup-name" required class="w-full bg-skin-light border border-gray-300 rounded-xl px-4 py-3 text-darkText focus:outline-none focus:border-blue-500 transition" placeholder="Full Name">
+                    <input type="email" id="signup-email" required class="w-full bg-skin-light border border-gray-300 rounded-xl px-4 py-3 text-darkText focus:outline-none focus:border-blue-500 transition" placeholder="Email">
+                    <input type="password" id="signup-pass" required class="w-full bg-skin-light border border-gray-300 rounded-xl px-4 py-3 text-darkText focus:outline-none focus:border-blue-500 transition" placeholder="Password">
+                    <input type="password" id="signup-confirm" required class="w-full bg-skin-light border border-gray-300 rounded-xl px-4 py-3 text-darkText focus:outline-none focus:border-blue-500 transition" placeholder="Confirm Password">
+                    <button type="submit" class="w-full bg-blue-600 text-white font-semibold rounded-xl px-4 py-3 hover:bg-blue-700 transition mt-4 shadow-lg">Create Account</button>
+                    <p class="text-center text-sm text-gray-500 mt-4">Have an account? <button type="button" onclick="toggleAuthMode('login')" class="text-blue-600 hover:text-blue-500 font-medium">Log in</button></p>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== DASHBOARD ==================== -->
+    <div id="dashboard-view" class="view-section bg-skin-light">
+        <div class="fixed w-64 h-full glass-panel bg-white/70 border-r border-gray-200 flex flex-col z-20">
+            <div class="p-6 flex items-center gap-3">
+                <div class="w-8 h-8 rounded bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center shadow-md">
+                    <i class="fa-solid fa-cube text-white text-sm"></i>
+                </div>
+                <span class="font-display font-bold text-lg text-darkText">HomeScape</span>
+            </div>
+            
+            <div class="flex-1 px-4 space-y-2 mt-4">
+                <button onclick="switchDashboardTab('projects')" id="d-tab-projects" class="w-full text-left px-4 py-3 rounded-xl bg-blue-50 text-blue-700 font-medium flex items-center gap-3 transition">
+                    <i class="fa-solid fa-border-all w-5"></i> Dashboard
+                </button>
+                <button onclick="switchDashboardTab('blueprints')" id="d-tab-blueprints" class="w-full text-left px-4 py-3 rounded-xl text-gray-600 hover:bg-gray-50 font-medium flex items-center gap-3 transition">
+                    <i class="fa-solid fa-file-pdf w-5"></i> Blueprints
+                </button>
+            </div>
+
+            <div class="p-4 border-t border-gray-200">
+                <div class="flex items-center gap-3 px-4 py-2">
+                    <div class="w-10 h-10 rounded-full bg-gray-200 text-gray-700 flex items-center justify-center text-lg uppercase font-bold" id="user-avatar">A</div>
+                    <div>
+                        <div class="text-sm font-bold text-darkText" id="user-name-display">User</div>
+                        <button onclick="logout()" class="text-xs text-red-500 hover:text-red-600 font-medium">Logout</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="ml-64 p-10 z-10 relative min-h-screen">
+            
+            <!-- Dashboard Tab: Projects -->
+            <div id="d-content-projects" class="block">
+                <div class="flex justify-between items-center mb-10">
+                    <h1 class="text-3xl font-display font-bold text-darkText">My Projects</h1>
+                    <button onclick="createNewProject()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-xl font-medium shadow-lg shadow-blue-500/20 transition flex items-center gap-2">
+                        <i class="fa-solid fa-plus"></i> Create New Project
+                    </button>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-6" id="projects-grid"></div>
+            </div>
+
+            <!-- Dashboard Tab: Blueprints/PDF -->
+            <div id="d-content-blueprints" class="hidden">
+                <div class="flex justify-between items-center mb-10">
+                    <div>
+                        <h1 class="text-3xl font-display font-bold text-darkText">My Blueprints</h1>
+                        <p class="text-gray-500 mt-1">Download generated 2D maps and PDFs of your completed projects.</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-6" id="blueprints-grid"></div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Modals and Overlay Animations -->
+    <div id="walkthrough-save-modal" class="fixed inset-0 z-[200] hidden items-center justify-center bg-black/40 backdrop-blur-sm pointer-events-auto">
+        <div class="glass-panel bg-white p-8 rounded-3xl max-w-md w-full text-center border border-gray-200 shadow-2xl">
+            <div class="w-16 h-16 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mx-auto text-3xl mb-4">
+                <i class="fa-solid fa-person-walking"></i>
+            </div>
+            <h3 class="text-xl font-bold mb-2 text-darkText">Enter Walkthrough Mode?</h3>
+            <p class="text-gray-500 text-sm mb-6">Do you want to save your current architecture work before exploring your home?</p>
+            <div class="flex flex-col gap-3">
+                <button onclick="confirmWalkthrough(true)" class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-lg shadow-blue-500/20 transition">Save & Continue</button>
+                <button onclick="confirmWalkthrough(false)" class="w-full py-3 rounded-xl bg-skin hover:bg-skin-dark text-darkText font-medium transition">Continue Without Saving</button>
+                <button onclick="closeWalkthroughModal()" class="w-full py-2 rounded-xl text-gray-500 hover:text-gray-700 font-medium transition mt-2">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="custom-modal" class="fixed inset-0 z-[200] hidden items-center justify-center bg-black/40 backdrop-blur-sm pointer-events-auto">
+        <div class="glass-panel bg-white p-8 rounded-3xl max-w-sm w-full text-center border border-red-200 shadow-2xl">
+            <div class="w-16 h-16 rounded-full bg-red-50 text-red-500 flex items-center justify-center mx-auto text-3xl mb-4">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <h3 class="text-xl font-bold mb-2 text-darkText">Delete Project?</h3>
+            <p class="text-gray-500 text-sm mb-6">This action cannot be undone. Are you sure you want to permanently delete this project?</p>
+            <div class="flex gap-3">
+                <button onclick="closeModal()" class="flex-1 py-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium transition">Cancel</button>
+                <button id="modal-confirm-btn" class="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-medium shadow-lg shadow-red-500/20 transition">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="rename-modal" class="fixed inset-0 z-[200] hidden items-center justify-center bg-black/40 backdrop-blur-sm pointer-events-auto">
+        <div class="glass-panel bg-white p-8 rounded-3xl max-w-sm w-full border border-gray-200 shadow-2xl">
+            <h3 class="text-xl font-bold mb-2 text-darkText text-center">Rename Project</h3>
+            <p class="text-gray-500 text-sm mb-4 text-center">Enter a new name for your architecture project.</p>
+            <input type="text" id="rename-input" class="w-full bg-skin-light border border-gray-300 rounded-xl px-4 py-3 text-darkText focus:outline-none focus:border-blue-500 transition mb-6" placeholder="Project Name">
+            <div class="flex gap-3">
+                <button onclick="closeRenameModal()" class="flex-1 py-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium transition">Cancel</button>
+                <button onclick="confirmRenameProject()" class="flex-1 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-lg shadow-blue-500/20 transition">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="build-animation-overlay" class="fixed inset-0 z-[300] hidden items-center justify-center bg-skin-light/95 backdrop-blur-md pointer-events-auto flex-col">
+        <div class="relative w-32 h-32 mb-8">
+            <i class="fa-solid fa-house-chimney text-6xl text-gray-300 absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2"></i>
+            <div class="absolute inset-0 border-4 border-blue-200 rounded-full border-t-blue-600 animate-spin"></div>
+        </div>
+        <h2 class="text-2xl font-display font-bold text-darkText mb-2">Building your project...</h2>
+        <p class="text-gray-500 font-medium">Cloning architecture and interior data</p>
+        <div class="w-64 h-2 bg-gray-200 rounded-full mt-6 overflow-hidden">
+            <div class="h-full bg-blue-600 rounded-full" id="build-progress-bar" style="width: 0%;"></div>
+        </div>
+    </div>
+
+    <!-- ==================== 3D EDITOR WORKSPACE ==================== -->
+    <canvas id="webgl-canvas"></canvas>
+    
+    <div id="editor-ui">
+        <div id="crosshair"></div>
+
+        <!-- Immersive UI -->
+        <div id="immersive-ui" class="absolute top-6 left-1/2 transform -translate-x-1/2 glass-panel bg-white/80 px-6 py-3 rounded-full hidden items-center gap-6 pointer-events-none border-gray-200 shadow-lg z-50">
+            <div class="flex items-center gap-2 text-sm font-medium text-darkText"><kbd class="bg-gray-100 px-2 py-0.5 rounded border border-gray-300">W A S D</kbd> Move</div>
+            <div class="flex items-center gap-2 text-sm font-medium text-darkText"><kbd class="bg-gray-100 px-2 py-0.5 rounded border border-gray-300">Shift</kbd> Sprint</div>
+            <div class="flex items-center gap-2 text-sm font-medium text-darkText"><kbd class="bg-gray-100 px-2 py-0.5 rounded border border-gray-300">Space</kbd> Jump</div>
+            <div class="flex items-center gap-2 text-sm font-medium text-darkText"><kbd class="bg-gray-100 px-2 py-0.5 rounded border border-gray-300">ESC</kbd> Exit</div>
+            <div class="flex items-center gap-2 text-sm font-medium text-red-500 ml-4 border-l border-gray-300 pl-4" title="Press Ctrl+E if Camera gets stuck"><kbd class="bg-red-50 text-red-600 px-2 py-0.5 rounded border border-red-200">Ctrl+E</kbd> Fix Stuck Camera</div>
+        </div>
+
+        <!-- Real-time Dimension Floating Badge Overlay -->
+        <div id="floating-dim" class="absolute bg-blue-600/90 text-white text-xs font-bold px-3 py-1 rounded-lg pointer-events-none hidden z-40 shadow-lg border border-blue-400/30">
+            0.0 ft
+        </div>
+
+        <!-- Top Navbar -->
+        <div id="editor-top-nav" class="absolute top-0 w-full glass-panel bg-white/90 border-b border-gray-200 px-6 py-3 flex justify-between items-center pointer-events-auto">
+            <div class="flex items-center gap-4">
+                <button onclick="exitEditor()" class="w-10 h-10 rounded-lg bg-gray-100 hover:bg-gray-200 flex items-center justify-center transition text-gray-700">
+                    <i class="fa-solid fa-arrow-left"></i>
+                </button>
+                <div class="font-display font-bold text-darkText" id="editor-project-name">Untitled Project</div>
+            </div>
+            <div class="flex items-center gap-2 bg-gray-100 rounded-xl p-1 border border-gray-200">
+                <button onclick="setCameraMode('2D')" id="btn-mode-2d" class="px-4 py-1.5 rounded-lg text-sm font-medium bg-white shadow-sm text-blue-600 transition">2D Plan</button>
+                <button onclick="setCameraMode('3D')" id="btn-mode-3d" class="px-4 py-1.5 rounded-lg text-sm font-medium text-gray-500 hover:text-darkText transition">3D Orbit</button>
+                <button onclick="Engine.resetCameraHard()" id="btn-reset-cam" class="px-2 py-1.5 rounded-lg text-sm font-medium text-gray-500 hover:text-red-500 transition" title="Emergency Reset Camera (Ctrl+E)">
+                    <i class="fa-solid fa-arrows-rotate"></i>
+                </button>
+                <button onclick="handleWalkthroughRequest()" class="px-4 py-1.5 rounded-lg text-sm font-medium text-purple-600 hover:bg-purple-50 transition flex items-center gap-2 ml-2 border-l border-gray-300 pl-4">
+                    <i class="fa-solid fa-person-walking"></i> Walk
+                </button>
+            </div>
+            <div class="flex items-center gap-3">
+                <button onclick="toggleTimeOfDay()" class="w-10 h-10 rounded-lg bg-gray-100 hover:bg-gray-200 flex items-center justify-center transition text-gray-700" title="Toggle Day/Night">
+                    <i class="fa-solid fa-sun" id="time-icon"></i>
+                </button>
+                <button onclick="requestGeneratePDF()" class="bg-white border border-gray-200 hover:bg-gray-50 px-4 py-2 rounded-lg text-sm font-semibold text-gray-700 transition shadow-sm flex items-center gap-2" title="Generate Blueprint PDF">
+                    <i class="fa-solid fa-file-pdf text-red-500"></i> PDF
+                </button>
+                <button onclick="saveCurrentProject()" class="bg-blue-600 hover:bg-blue-700 px-5 py-2 rounded-lg text-sm font-semibold text-white transition shadow-lg shadow-blue-500/20 flex items-center gap-2">
+                    <i class="fa-solid fa-floppy-disk"></i> Save
+                </button>
+            </div>
+        </div>
+
+        <!-- Left Toolbar -->
+        <div id="editor-left-nav" class="absolute left-6 top-24 bottom-6 w-16 flex flex-col gap-3 pointer-events-auto">
+            <div class="glass-panel bg-white/90 rounded-2xl p-2 flex flex-col gap-2 border-gray-200 shadow-xl">
+                <button onclick="setTool('select')" id="tool-select" class="tool-btn active w-12 h-12 rounded-xl flex flex-col items-center justify-center gap-1 text-gray-600" title="Select / Move">
+                    <i class="fa-solid fa-arrow-pointer"></i>
+                </button>
+                <div class="w-8 h-px bg-gray-200 mx-auto my-1"></div>
+                <button onclick="setTool('wall')" id="tool-wall" class="tool-btn w-12 h-12 rounded-xl flex flex-col items-center justify-center gap-1 text-gray-600" title="Draw Wall (Floors & Roofs)">
+                    <i class="fa-solid fa-pen-ruler"></i>
+                </button>
+                <button onclick="setTool('door')" id="tool-door" class="tool-btn w-12 h-12 rounded-xl flex flex-col items-center justify-center gap-1 text-gray-600" title="Add Door">
+                    <i class="fa-solid fa-door-open"></i>
+                </button>
+                <button onclick="setTool('window')" id="tool-window" class="tool-btn w-12 h-12 rounded-xl flex flex-col items-center justify-center gap-1 text-gray-600" title="Add Window">
+                    <i class="fa-solid fa-window-maximize"></i>
+                </button>
+                <div class="w-8 h-px bg-gray-200 mx-auto my-1"></div>
+                <button onclick="setTool('delete')" id="tool-delete" class="tool-btn w-12 h-12 rounded-xl flex flex-col items-center justify-center gap-1 text-red-500 hover:bg-red-50" title="Delete">
+                    <i class="fa-solid fa-trash"></i>
+                </button>
+            </div>
+            <!-- Undo / Redo system -->
+            <div class="glass-panel bg-white/90 rounded-2xl p-2 flex flex-col gap-2 mt-auto shadow-xl border-gray-200">
+                <button onclick="Engine.undo()" class="w-12 h-12 rounded-xl flex items-center justify-center text-gray-500 hover:text-blue-600 hover:bg-blue-50 transition" title="Undo Action">
+                    <i class="fa-solid fa-rotate-left"></i>
+                </button>
+                <button onclick="Engine.redo()" class="w-12 h-12 rounded-xl flex items-center justify-center text-gray-500 hover:text-blue-600 hover:bg-blue-50 transition" title="Redo Action">
+                    <i class="fa-solid fa-rotate-right"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Right Panel (Catalog & Properties) -->
+        <div id="editor-right-nav" class="absolute right-6 top-24 bottom-6 w-[340px] glass-panel bg-white/95 rounded-2xl flex flex-col pointer-events-auto overflow-hidden shadow-2xl border-gray-200">
+            <!-- Tabs -->
+            <div class="flex border-b border-gray-200">
+                <button onclick="switchEditorTab('build')" id="tab-build" class="flex-1 py-3 text-sm font-semibold bg-gray-50 border-b-2 border-blue-500 text-blue-600 transition">Build</button>
+                <button onclick="switchEditorTab('catalog')" id="tab-catalog" class="flex-1 py-3 text-sm font-semibold text-gray-500 hover:text-darkText transition">Catalog</button>
+                <button onclick="switchEditorTab('properties')" id="tab-properties" class="flex-1 py-3 text-sm font-semibold text-gray-500 hover:text-darkText transition">Properties</button>
+            </div>
+            
+            <div class="flex-1 overflow-y-auto p-4 custom-scrollbar relative">
+                
+                <!-- BUILD TAB -->
+                <div id="panel-build" class="block">
+                    <h4 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3">Room Generator</h4>
+                    <div class="bg-skin-light p-3 rounded-xl border border-gray-200 mb-6">
+                        <div class="flex gap-2 mb-3">
+                            <div class="flex-1"><label class="text-[10px] text-gray-500 uppercase">Width</label><input type="number" id="room-width" value="20" class="w-full bg-white border border-gray-300 rounded px-2 py-1 text-darkText text-sm outline-none"></div>
+                            <div class="flex-1"><label class="text-[10px] text-gray-500 uppercase">Length</label><input type="number" id="room-length" value="20" class="w-full bg-white border border-gray-300 rounded px-2 py-1 text-darkText text-sm outline-none"></div>
+                        </div>
+                        <button onclick="Engine.generateRoom()" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg text-sm font-medium transition shadow-md flex justify-center items-center gap-2">
+                            <i class="fa-solid fa-hammer"></i> Build Room
+                        </button>
+                    </div>
+
+                    <h4 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3 mt-4">Structural Tools (Multi-Floor)</h4>
+                    <div class="bg-skin-light p-3 rounded-xl border border-gray-200 mb-6">
+                        <p class="text-xs text-gray-500 mb-3">Generate a structural roof over walls. You can build walls on top of roofs!</p>
+                        <button onclick="Engine.generateRoof()" class="w-full bg-purple-600 hover:bg-purple-700 text-white py-2 rounded-lg text-sm font-medium transition shadow-md flex justify-center items-center gap-2">
+                            <i class="fa-solid fa-house-chimney"></i> Add Roof Slab
+                        </button>
+                    </div>
+                </div>
+
+                <!-- SMART CATALOG TAB -->
+                <div id="panel-catalog" class="hidden flex-col h-full">
+                    <div class="sticky top-0 bg-white/95 backdrop-blur pb-3 z-10">
+                        <div class="relative mb-2">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 text-sm"></i>
+                            <input type="text" id="catalog-search" oninput="renderCatalog()" placeholder="Search (e.g. gaming, sofa)..." class="w-full bg-skin-light border border-gray-200 rounded-xl pl-9 pr-3 py-2 text-sm text-darkText focus:outline-none focus:border-blue-500 transition">
+                        </div>
+                        <select id="catalog-filter" onchange="renderCatalog()" class="w-full bg-skin-light border border-gray-200 rounded-xl px-3 py-2 text-sm text-darkText focus:outline-none appearance-none cursor-pointer">
+                            <option value="all">All Categories</option>
+                            <option value="living_room">Living Room</option>
+                            <option value="bedroom">Bedroom</option>
+                            <option value="kitchen">Kitchen</option>
+                            <option value="bathroom">Bathroom</option>
+                            <option value="office">Office / Study</option>
+                            <option value="gaming_room">Gaming Room</option>
+                            <option value="doors_windows">Doors & Windows</option>
+                            <option value="lighting">Lighting</option>
+                            <option value="structural">Structural / Decor</option>
+                        </select>
+                    </div>
+                    <p class="text-[10px] text-blue-600 mb-2 mt-2 font-semibold"><i class="fa-solid fa-hand-pointer"></i> Drag & Drop onto the floor</p>
+                    <div id="catalog-grid" class="grid grid-cols-2 gap-3 pb-4">
+                        <!-- Injected via JS -->
+                    </div>
+                </div>
+
+                <!-- PROPERTIES TAB -->
+                <div id="panel-properties" class="hidden">
+                    <div id="no-selection-msg" class="text-center text-gray-500 text-sm mt-10">
+                        <i class="fa-solid fa-hand-pointer text-2xl mb-3 text-gray-400 block"></i>
+                        Double-tap or select an item to edit its properties.
+                    </div>
+                    
+                    <div id="selection-details" class="hidden flex-col gap-4">
+                        <div class="bg-skin-light p-4 rounded-xl border border-gray-200 relative overflow-hidden shadow-sm">
+                            <div class="absolute top-0 left-0 w-1 h-full bg-blue-500"></div>
+                            <h4 class="text-darkText font-bold mb-1 capitalize" id="prop-type">Item</h4>
+                            <p class="text-xs text-gray-500 capitalize" id="prop-category">Category</p>
+                            <p class="text-sm font-semibold text-green-600 mt-2" id="prop-price">$0</p>
+                        </div>
+
+                        <!-- 🎨 ADVANCED APPEARANCE, CUSTOM COLORS & MATERIAL PRESETS SYSTEM -->
+                        <div id="prop-appearance-group" class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm space-y-4">
+                            <p class="text-xs text-blue-600 font-bold uppercase tracking-wider mb-1 flex items-center gap-2">
+                                <i class="fa-solid fa-palette"></i> Appearance & Materials
+                            </p>
+
+                            <!-- Color Inputs (Primary & Secondary) -->
+                            <div class="space-y-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-gray-700 mb-1 flex items-center justify-between">
+                                        <span>Primary Color</span>
+                                        <button onclick="triggerEyedropper('primary')" class="text-blue-500 hover:text-blue-600 text-[10px] flex items-center gap-1"><i class="fa-solid fa-eye-dropper"></i> Extract</button>
+                                    </label>
+                                    <div class="flex gap-2 items-center">
+                                        <div class="relative w-8 h-8 rounded-lg overflow-hidden border border-gray-300 shadow-sm">
+                                            <input type="color" id="prop-mat-color" oninput="updateAppearanceFromUI()" class="absolute -top-2 -left-2 w-12 h-12 cursor-pointer">
+                                        </div>
+                                        <input type="text" id="prop-mat-color-hex" oninput="setHexColor('primary', this.value)" class="bg-gray-50 text-xs font-mono uppercase px-2 py-1.5 rounded border border-gray-200 w-24 text-center text-gray-600" placeholder="#FFFFFF">
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label class="block text-xs font-semibold text-gray-700 mb-1 flex items-center justify-between">
+                                        <span>Secondary Color / Accent</span>
+                                        <button onclick="triggerEyedropper('secondary')" class="text-blue-500 hover:text-blue-600 text-[10px] flex items-center gap-1"><i class="fa-solid fa-eye-dropper"></i> Extract</button>
+                                    </label>
+                                    <div class="flex gap-2 items-center">
+                                        <div class="relative w-8 h-8 rounded-lg overflow-hidden border border-gray-300 shadow-sm">
+                                            <input type="color" id="prop-mat-color-sec" oninput="updateAppearanceFromUI()" class="absolute -top-2 -left-2 w-12 h-12 cursor-pointer">
+                                        </div>
+                                        <input type="text" id="prop-mat-color-sec-hex" oninput="setHexColor('secondary', this.value)" class="bg-gray-50 text-xs font-mono uppercase px-2 py-1.5 rounded border border-gray-200 w-24 text-center text-gray-600" placeholder="#CCCCCC">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Preset Colors Swatches -->
+                            <div>
+                                <label class="block text-[10px] font-bold text-gray-500 uppercase mb-2">Preset Color Palette</label>
+                                <div class="grid grid-cols-6 gap-1.5">
+                                    <button onclick="setQuickColor('#ffffff')" class="w-full aspect-square rounded-md shadow-sm border border-gray-200 bg-white" title="White"></button>
+                                    <button onclick="setQuickColor('#111111')" class="w-full aspect-square rounded-md shadow-sm border border-gray-200 bg-[#111111]" title="Matte Black"></button>
+                                    <button onclick="setQuickColor('#78716c')" class="w-full aspect-square rounded-md shadow-sm border border-gray-200 bg-[#78716c]" title="Slate Grey"></button>
+                                    <button onclick="setQuickColor('#eab308')" class="w-full aspect-square rounded-md shadow-sm border border-gray-200 bg-[#eab308]" title="Luxury Gold"></button>
+                                    <button onclick="setQuickColor('#b45309')" class="w-full aspect-square rounded-md shadow-sm border border-gray-200 bg-[#b45309]" title="Wood Walnut"></button>
+                                    <button onclick="setQuickColor('#f5d0b0')" class="w-full aspect-square rounded-md shadow-sm border border-gray-200 bg-[#f5d0b0]" title="Beige Skin"></button>
+                                    <button onclick="setQuickColor('#3b82f6')" class="w-full aspect-square rounded-md shadow-sm border border-gray-200 bg-[#3b82f6]" title="Classic Blue"></button>
+                                    <button onclick="setQuickColor('#ef4444')" class="w-full aspect-square rounded-md shadow-sm border border-gray-200 bg-[#ef4444]" title="Crimson Red"></button>
+                                    <button onclick="setQuickColor('#10b981')" class="w-full aspect-square rounded-md shadow-sm border border-gray-200 bg-[#10b981]" title="Forest Green"></button>
+                                    <button onclick="setQuickColor('#8b5cf6')" class="w-full aspect-square rounded-md shadow-sm border border-gray-200 bg-[#8b5cf6]" title="Royal Purple"></button>
+                                    <button onclick="setQuickColor('#e2e8f0')" class="w-full aspect-square rounded-md shadow-sm border border-gray-200 bg-[#e2e8f0]" title="Silver"></button>
+                                    <button onclick="setQuickColor('#fafaf9')" class="w-full aspect-square rounded-md shadow-sm border border-gray-200 bg-[#fafaf9]" title="Marble Alabaster"></button>
+                                </div>
+                            </div>
+
+                            <!-- Recent Colors Swatches -->
+                            <div id="recent-colors-section" class="hidden">
+                                <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1.5">Recently Picked</label>
+                                <div id="recent-colors-grid" class="flex gap-2 flex-wrap"></div>
+                            </div>
+
+                            <!-- Material Finish Preset Selector -->
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">Material Finish Preset</label>
+                                <select id="prop-mat-preset" onchange="applyMaterialPreset(this.value)" class="w-full bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs text-darkText focus:border-blue-500 outline-none transition">
+                                    <option value="custom">Custom Configuration</option>
+                                    <option value="matte">Matte Plaster Paint</option>
+                                    <option value="glossy">Glossy Porcelain / Plastic</option>
+                                    <option value="metallic">Brushed Metal / Chrome</option>
+                                    <option value="glass">Tempered Architectural Glass</option>
+                                    <option value="leather">Leather / Fabric Cushion</option>
+                                    <option value="neon">Neon LED Emissive Glow</option>
+                                    <option value="wood">Polished Wood Varnish</option>
+                                </select>
+                            </div>
+
+                            <!-- Texture Selector (Procedural Generators) -->
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">Procedural Surface Pattern</label>
+                                <select id="prop-mat-texture" onchange="updateAppearanceFromUI()" class="w-full bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs text-darkText focus:border-blue-500 outline-none transition">
+                                    <option value="none">Solid Pure Paint</option>
+                                    <option value="marble">Italian Veined Marble</option>
+                                    <option value="wood">Organic Linear Wood Grain</option>
+                                    <option value="concrete">Stucco Speckled Concrete</option>
+                                    <option value="tiles">Symmetrical Subway Tiles</option>
+                                    <option value="wallpaper">Diamond Imperial Wallpaper</option>
+                                </select>
+                            </div>
+
+                            <!-- Physical Parameter Sliders -->
+                            <div class="space-y-2.5 pt-1 border-t border-gray-100">
+                                <div>
+                                    <div class="flex justify-between mb-0.5 text-[9px] font-bold text-gray-500 uppercase"><span>Roughness (Matte vs Gloss)</span><span id="prop-mat-roughness-val">0.90</span></div>
+                                    <input type="range" id="prop-mat-roughness" min="0" max="1" step="0.05" value="0.9" oninput="updateAppearanceFromUI()" class="w-full h-1 bg-gray-200 rounded accent-blue-600">
+                                </div>
+                                <div>
+                                    <div class="flex justify-between mb-0.5 text-[9px] font-bold text-gray-500 uppercase"><span>Metallic Reflection</span><span id="prop-mat-metallic-val">0.00</span></div>
+                                    <input type="range" id="prop-mat-metallic" min="0" max="1" step="0.05" value="0" oninput="updateAppearanceFromUI()" class="w-full h-1 bg-gray-200 rounded accent-blue-600">
+                                </div>
+                                <div>
+                                    <div class="flex justify-between mb-0.5 text-[9px] font-bold text-gray-500 uppercase"><span>Transmission (Opacity)</span><span id="prop-mat-opacity-val">1.00</span></div>
+                                    <input type="range" id="prop-mat-opacity" min="0.1" max="1" step="0.05" value="1" oninput="updateAppearanceFromUI()" class="w-full h-1 bg-gray-200 rounded accent-blue-600">
+                                </div>
+                                <div>
+                                    <div class="flex justify-between mb-0.5 text-[9px] font-bold text-purple-600 uppercase"><span>Emissive Glow (RGB Light)</span><span id="prop-mat-glow-val">0.0</span></div>
+                                    <input type="range" id="prop-mat-glow" min="0" max="3" step="0.1" value="0" oninput="updateAppearanceFromUI()" class="w-full h-1 bg-purple-100 rounded accent-purple-600">
+                                </div>
+                            </div>
+
+                            <!-- Multi-Select Target Mode and Design Toolkit -->
+                            <div class="grid grid-cols-2 gap-2 pt-2 border-t border-gray-100">
+                                <button onclick="copyMaterialStyle()" class="py-1.5 bg-gray-100 hover:bg-gray-200 rounded text-[10px] font-semibold text-gray-600 transition flex items-center justify-center gap-1" title="Copy visual properties"><i class="fa-solid fa-copy"></i> Copy Style</button>
+                                <button onclick="pasteMaterialStyle()" class="py-1.5 bg-gray-100 hover:bg-gray-200 rounded text-[10px] font-semibold text-gray-600 transition flex items-center justify-center gap-1" title="Paste visual properties"><i class="fa-solid fa-paste"></i> Paste Style</button>
+                                <button onclick="generateRandomLuxuryPalette()" class="col-span-2 py-1.5 bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:opacity-90 rounded text-[10px] font-bold transition flex items-center justify-center gap-1 shadow-sm"><i class="fa-solid fa-wand-magic-sparkles"></i> Random Luxury Match</button>
+                            </div>
+
+                            <div class="bg-gray-50 p-2.5 rounded-lg border border-gray-100 mt-2 space-y-1.5">
+                                <label class="text-[10px] font-bold text-gray-500 uppercase block mb-1">Global Target Scope</label>
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[10px] text-gray-600">Bulk Apply to Walls</span>
+                                    <input type="checkbox" id="bulk-apply-walls" class="w-3.5 h-3.5 accent-blue-600 rounded">
+                                </div>
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[10px] text-gray-600">Bulk Apply to category items</span>
+                                    <input type="checkbox" id="bulk-apply-category" class="w-3.5 h-3.5 accent-blue-600 rounded">
+                                </div>
+                            </div>
+
+                            <!-- Revert / Clean button -->
+                            <button onclick="Engine.resetMaterialToDefault()" class="w-full py-1.5 border border-gray-200 hover:bg-gray-50 text-gray-500 hover:text-gray-700 rounded text-[10px] font-bold transition flex items-center justify-center gap-1.5">
+                                <i class="fa-solid fa-rotate-left"></i> Revert Layout to Standard
+                            </button>
+                        </div>
+                        
+                        <!-- Wall Bending & Curvature Controls -->
+                        <div id="wall-bend-controls" class="hidden bg-skin-light p-4 rounded-xl border border-gray-200 shadow-sm space-y-3">
+                            <p class="text-xs text-blue-600 font-bold uppercase tracking-wider flex items-center gap-2">
+                                <i class="fa-solid fa-bezier-curve animate-pulse"></i> Wall Bending / Curvature
+                            </p>
+                            <p class="text-[10px] text-gray-500">Drag slider to bend/curve this wall in real-time.</p>
+                            <div class="flex items-center gap-3">
+                                <input type="range" id="wall-bend-slider" min="-30" max="30" step="1" value="0" oninput="Engine.updateSelectedWallCurvature(this.value)" class="flex-1 accent-blue-600">
+                                <span class="text-xs font-bold text-darkText w-8 text-right" id="wall-bend-val">0</span>
+                            </div>
+                            <button onclick="Engine.updateSelectedWallCurvature(0)" class="w-full py-1 bg-gray-100 hover:bg-gray-200 rounded text-[9px] font-semibold text-gray-600 transition">Flatten Wall</button>
+                        </div>
+
+                        <!-- Roof Advanced Controls -->
+                        <div id="roof-controls" class="hidden bg-skin-light p-3 rounded-xl border border-gray-200">
+                            <p class="text-xs text-gray-600 font-bold uppercase tracking-wider mb-2">Roof Elevation</p>
+                            <div class="flex items-center gap-3">
+                                <span class="text-xs font-semibold text-gray-500">Height</span>
+                                <input type="range" id="roof-height-slider" min="0" max="40" step="0.5" value="10" oninput="Engine.updateSelectedRoofHeight(this.value)" class="flex-1 accent-blue-600">
+                                <span class="text-xs font-bold text-darkText w-8 text-right" id="roof-height-val">10</span>
+                            </div>
+                        </div>
+
+                        <div class="bg-skin-light p-3 rounded-xl border border-gray-200" id="move-controls">
+                            <p class="text-xs text-gray-500 text-center mb-2 font-bold uppercase tracking-wider">Move Item</p>
+                            <div class="grid grid-cols-3 gap-2 w-32 mx-auto">
+                                <div></div>
+                                <button onclick="Engine.moveSelected('up')" class="bg-white border border-gray-200 hover:bg-gray-50 p-2 rounded text-darkText flex justify-center transition shadow-sm"><i class="fa-solid fa-arrow-up"></i></button>
+                                <div></div>
+                                <button onclick="Engine.moveSelected('left')" class="bg-white border border-gray-200 hover:bg-gray-50 p-2 rounded text-darkText flex justify-center transition shadow-sm"><i class="fa-solid fa-arrow-left"></i></button>
+                                <button onclick="Engine.moveSelected('down')" class="bg-white border border-gray-200 hover:bg-gray-50 p-2 rounded text-darkText flex justify-center transition shadow-sm"><i class="fa-solid fa-arrow-down"></i></button>
+                                <button onclick="Engine.moveSelected('right')" class="bg-white border border-gray-200 hover:bg-gray-50 p-2 rounded text-darkText flex justify-center transition shadow-sm"><i class="fa-solid fa-arrow-right"></i></button>
+                            </div>
+                        </div>
+
+                        <!-- 🛠 AUTO FIX ALIGNMENT SYSTEM -->
+                        <button onclick="Engine.autoFixSelected()" class="w-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 py-3 rounded-lg text-sm font-medium transition flex items-center justify-center gap-2 shadow-sm" title="Snap selection perfectly straight and align to grid (Hotkey: F)">
+                            <i class="fa-solid fa-wand-magic-sparkles animate-pulse"></i> Auto Fix Alignment (F)
+                        </button>
+
+                        <button onclick="Engine.rotateSelected()" class="w-full bg-white border border-gray-300 hover:bg-gray-50 text-darkText py-3 rounded-lg text-sm font-medium transition flex items-center justify-center gap-2 shadow-sm">
+                            <i class="fa-solid fa-rotate"></i> Rotate 45° (R)
+                        </button>
+                        <button onclick="Engine.deleteSelected()" class="w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 py-3 rounded-lg text-sm font-medium transition flex items-center justify-center gap-2 shadow-sm">
+                            <i class="fa-solid fa-trash"></i> Delete Item (Del)
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Footer Stats -->
+            <div class="p-4 border-t border-gray-200 bg-white">
+                <div class="flex justify-between items-center mb-1 text-sm">
+                    <span class="text-gray-500 font-medium">Est. Budget</span>
+                    <span class="font-bold text-green-600" id="cost-estimate">$0</span>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Blueprint Animation Overlay (Bottom Right) -->
+        <div id="pdf-anim-overlay" class="fixed bottom-6 right-6 glass-panel bg-white/95 p-5 rounded-2xl shadow-2xl z-[300] hidden items-center gap-4 transition-transform duration-500 transform translate-y-20 opacity-0 border border-gray-200">
+            <div class="relative w-10 h-10">
+                <i class="fa-solid fa-house text-xl text-blue-600 absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2"></i>
+                <div class="absolute inset-0 border-2 border-blue-100 rounded-full border-t-blue-600 animate-spin"></div>
+            </div>
+            <div>
+                <h4 class="font-bold text-darkText text-sm">Generating Blueprint...</h4>
+                <p class="text-xs text-gray-500">Mapping structure layout</p>
+            </div>
+        </div>
+
+        <div id="toast" class="absolute top-20 left-1/2 transform -translate-x-1/2 text-white px-6 py-3 rounded-full text-sm font-medium shadow-xl opacity-0 transition-opacity pointer-events-none z-[300]">
+            Notification
+        </div>
+    </div>
+
+    <script>
+        const ITEM_CATALOG = [
+            // LIVING ROOM
+            { id: "lr_sofa_01", category: "living_room", name: "Modern Sofa", type: 'sofa', price: 1200, color: 0x8b5cf6, icon: "fa-couch", tags: "seating luxury sectional" },
+            { id: "lr_tv_unit", category: "living_room", name: "TV Unit", type: 'tv_stand', price: 450, color: 0x374151, icon: "fa-tv", tags: "entertainment smart console" },
+            { id: "lr_table", category: "living_room", name: "Coffee Table", type: 'table', price: 200, color: 0xd1d5db, icon: "fa-table", tags: "center nesting wood" },
+            { id: "lr_plant", category: "living_room", name: "Indoor Plant", type: 'plant', price: 80, color: 0x22c55e, icon: "fa-leaf", tags: "decor nature vase" },
+            
+            // BEDROOM
+            { id: "bd_bed_king", category: "bedroom", name: "King Bed", type: 'bed', price: 1500, color: 0xf3f4f6, scale: 1.2, icon: "fa-bed", tags: "sleep mattress luxury double" },
+            { id: "bd_bed_sgl", category: "bedroom", name: "Single Bed", type: 'bed', price: 600, color: 0xf3f4f6, scale: 0.7, icon: "fa-bed", tags: "sleep bunk child" },
+            { id: "bd_wardrobe", category: "bedroom", name: "Wardrobe", type: 'wardrobe', price: 800, color: 0x8b4513, icon: "fa-door-closed", tags: "storage closet dresser" },
+            
+            // GAMING ROOM
+            { id: "gm_chair", category: "gaming_room", name: "Gaming Chair", type: 'chair', price: 350, color: 0xef4444, icon: "fa-chair", tags: "seat ergonomic pc" },
+            { id: "gm_desk", category: "gaming_room", name: "RGB Desk", type: 'desk', price: 500, color: 0x1f2937, icon: "fa-desktop", tags: "table rgb setup console" },
+            { id: "gm_monitor", category: "gaming_room", name: "Triple Monitor", type: 'tv_stand', price: 1200, color: 0x000000, scale: 0.8, icon: "fa-display", tags: "screen pc electronics" },
+            
+            // OFFICE
+            { id: "of_desk", category: "office", name: "Office Desk", type: 'desk', price: 400, color: 0x9ca3af, icon: "fa-briefcase", tags: "table work study" },
+            { id: "of_shelf", category: "office", name: "Bookshelf", type: 'wardrobe', price: 300, color: 0x4b5563, icon: "fa-book", tags: "storage library cabinet" },
+            
+            // KITCHEN
+            { id: "kt_counter", category: "kitchen", name: "Kitchen Counter", type: 'counter', price: 1800, color: 0xf9fafb, icon: "fa-sink", tags: "sink cabinet drawer cooking" },
+            { id: "kt_fridge", category: "kitchen", name: "Refrigerator", type: 'wardrobe', price: 2000, color: 0xe5e7eb, icon: "fa-temperature-arrow-down", tags: "appliance cold storage" },
+            
+            // BATHROOM
+            { id: "bt_bathtub", category: "bathroom", name: "Bathtub", type: 'tub', price: 1500, color: 0xffffff, icon: "fa-bath", tags: "shower wash luxury" },
+            { id: "bt_toilet", category: "bathroom", name: "Toilet Seat", type: 'chair', price: 400, color: 0xffffff, icon: "fa-toilet", tags: "washroom basin" },
+            
+            // DOORS & WINDOWS
+            { id: "dw_door_wood", category: "doors_windows", name: "Wooden Door", type: 'door', price: 300, color: 0x8b4513, icon: "fa-door-open", tags: "entry structural main" },
+            { id: "dw_window", category: "doors_windows", name: "Glass Window", type: 'window', price: 250, color: 0x93c5fd, icon: "fa-window-maximize", tags: "sliding structural wall" },
+            
+            // LIGHTING
+            { id: "lt_lamp", category: "lighting", name: "Floor Lamp", type: 'lamp', price: 150, color: 0xfef08a, icon: "fa-lightbulb", tags: "light led standing" },
+            
+            // STRUCTURAL & MISC
+            { id: "st_pillar", category: "structural", name: "Marble Pillar", type: 'pillar', price: 500, color: 0xf8fafc, icon: "fa-building", tags: "support luxury architecture" }
+        ];
+
+        const AppState = {
+            currentUser: null, projects: [], currentProjectIndex: -1,
+            mode: '2D', tool: 'select', isNight: false,
+            walls: [], furniture: [], roofs: [], cost: 0,
+            deleteTargetIndex: -1,
+            copiedMaterialStyle: null,
+            recentColors: ['#ffffff', '#111111', '#78716c', '#eab308', '#b45309']
+        };
+
+        function loadLocalData() {
+            const user = localStorage.getItem('hs_user');
+            if(user) {
+                AppState.currentUser = JSON.parse(user);
+                document.getElementById('user-name-display').innerText = AppState.currentUser.username;
+                document.getElementById('user-avatar').innerText = AppState.currentUser.username[0].toUpperCase();
+            }
+            const projs = localStorage.getItem('hs_projects');
+            if(projs) AppState.projects = JSON.parse(projs);
+            
+            const recs = localStorage.getItem('hs_recent_colors');
+            if(recs) AppState.recentColors = JSON.parse(recs);
+            updateRecentColorsUI();
+        }
+
+        window.onload = () => {
+            loadLocalData();
+            if(AppState.currentUser) { switchView('dashboard-view'); renderDashboard(); } 
+            else { switchView('landing-view'); }
+        };
+
+        function switchView(viewId) {
+            document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
+            const targetView = document.getElementById(viewId);
+            if (targetView) targetView.classList.add('active');
+            window.scrollTo(0, 0);
+            
+            const canvas = document.getElementById('webgl-canvas');
+            const ui = document.getElementById('editor-ui');
+            if(viewId === 'editor-view') {
+                canvas.style.display = 'block'; ui.style.display = 'block';
+                if(!Engine.initialized) initEngine();
+                Engine.resize();
+                renderCatalog();
+            } else {
+                canvas.style.display = 'none'; ui.style.display = 'none';
+                if(Engine && Engine.walkMode) exitWalkthrough();
+            }
+        }
+
+        function showToast(msg, isError = false) {
+            const toast = document.getElementById('toast');
+            toast.innerText = msg;
+            toast.className = `absolute top-20 left-1/2 transform -translate-x-1/2 px-6 py-3 rounded-full text-sm font-medium shadow-xl opacity-100 transition-opacity pointer-events-none z-[300] text-white ${isError ? 'bg-red-500' : 'bg-blue-600'}`;
+            setTimeout(() => toast.style.opacity = '0', 3000);
+        }
+
+        function switchDashboardTab(tab) {
+            document.getElementById('d-tab-projects').className = tab === 'projects' ? 'w-full text-left px-4 py-3 rounded-xl bg-blue-50 text-blue-700 font-medium flex items-center gap-3 transition' : 'w-full text-left px-4 py-3 rounded-xl text-gray-600 hover:bg-gray-50 font-medium flex items-center gap-3 transition';
+            document.getElementById('d-tab-blueprints').className = tab === 'blueprints' ? 'w-full text-left px-4 py-3 rounded-xl bg-blue-50 text-blue-700 font-medium flex items-center gap-3 transition' : 'w-full text-left px-4 py-3 rounded-xl text-gray-600 hover:bg-gray-50 font-medium flex items-center gap-3 transition';
+            
+            document.getElementById('d-content-projects').style.display = tab === 'projects' ? 'block' : 'none';
+            document.getElementById('d-content-blueprints').style.display = tab === 'blueprints' ? 'block' : 'none';
+            
+            if (tab === 'projects') renderDashboard();
+            if (tab === 'blueprints') renderBlueprints();
+        }
+
+        // ----------------------------------------------------
+        // PDF Blueprint Logic
+        // ----------------------------------------------------
+        function requestGeneratePDF() {
+            if(AppState.currentProjectIndex === -1) return;
+            saveCurrentProject(); 
+            
+            const overlay = document.getElementById('pdf-anim-overlay');
+            overlay.style.display = 'flex';
+            
+            setTimeout(() => {
+                overlay.style.transform = 'translateY(0)';
+                overlay.style.opacity = '1';
+            }, 10);
+            
+            setTimeout(() => {
+                overlay.style.transform = 'translateY(20px)';
+                overlay.style.opacity = '0';
+                setTimeout(() => { overlay.style.display = 'none'; }, 500);
+                
+                AppState.projects[AppState.currentProjectIndex].blueprintGenerated = Date.now();
+                saveData();
+                showToast("Blueprint Generated! Check the Dashboard.");
+            }, 5000);
+        }
+
+        function renderBlueprints() {
+            const grid = document.getElementById('blueprints-grid');
+            grid.innerHTML = '';
+            
+            const bpProjects = AppState.projects.filter(p => p.blueprintGenerated);
+            if(bpProjects.length === 0) {
+                grid.innerHTML = `<div class="col-span-full text-center text-gray-500 py-10">No blueprints yet. Open a project and click 'Generate PDF'.</div>`;
+                return;
+            }
+            
+            bpProjects.forEach((p) => {
+                const date = new Date(p.blueprintGenerated).toLocaleDateString();
+                grid.innerHTML += `
+                    <div class="glass-panel bg-white p-5 rounded-2xl border border-gray-200 shadow-sm flex flex-col items-center text-center hover:shadow-lg hover:border-blue-400 transition">
+                        <div class="w-16 h-16 rounded-full bg-red-50 text-red-500 flex items-center justify-center text-3xl mb-4 border border-red-100">
+                            <i class="fa-solid fa-file-pdf"></i>
+                        </div>
+                        <h3 class="font-bold text-darkText w-full truncate">${p.name}</h3>
+                        <p class="text-xs text-gray-500 mb-4">Generated: ${date}</p>
+                        <button onclick="downloadPDF(${p.id})" class="w-full py-2 bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white rounded-lg font-semibold transition text-sm flex justify-center items-center gap-2">
+                            <i class="fa-solid fa-download"></i> Download Map
+                        </button>
+                    </div>
+                `;
+            });
+        }
+
+        function downloadPDF(id) {
+            const project = AppState.projects.find(p => p.id === id);
+            if(!project) return;
+            
+            showToast("Preparing Blueprint PDF Download...");
+            
+            const container = document.createElement('div');
+            container.style.padding = '40px';
+            container.style.background = 'white';
+            container.style.color = '#1f2937';
+            container.style.fontFamily = 'Inter, sans-serif';
+            container.style.width = '800px';
+            
+            const header = document.createElement('div');
+            header.style.borderBottom = '2px solid #e5e7eb';
+            header.style.paddingBottom = '20px';
+            header.style.marginBottom = '20px';
+            header.innerHTML = `<h1 style="font-size: 24px; font-weight: bold; margin: 0; color: #1f2937;">${project.name}</h1>
+                                <p style="font-size: 14px; color: #6b7280; margin-top: 5px;">Architectural Structural Blueprint</p>`;
+            container.appendChild(header);
+            
+            const details = document.createElement('div');
+            details.style.marginBottom = '30px';
+            details.style.fontSize = '14px';
+            details.style.lineHeight = '1.6';
+            details.innerHTML = `<strong>Date Generated:</strong> ${new Date(project.blueprintGenerated).toLocaleString()}<br>
+                                 <strong>Estimated Budget:</strong> $${project.cost.toLocaleString()}<br>
+                                 <strong>Structural Elements:</strong> ${project.walls ? project.walls.length : 0} Walls, ${project.roofs ? project.roofs.length : 0} Roofs`;
+            container.appendChild(details);
+            
+            const canvas = document.createElement('canvas');
+            canvas.width = 720;
+            canvas.height = 500;
+            canvas.style.border = '2px solid #d1d5db';
+            canvas.style.background = '#f9fafb';
+            canvas.style.borderRadius = '8px';
+            const ctx = canvas.getContext('2d');
+            
+            ctx.strokeStyle = '#e5e7eb';
+            ctx.lineWidth = 1;
+            for(let i=0; i<800; i+=20) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 600); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(800, i); ctx.stroke();
+            }
+            
+            let minX = 0, maxX = 0, minZ = 0, maxZ = 0;
+            if(project.walls && project.walls.length > 0) {
+                minX = Infinity; maxX = -Infinity; minZ = Infinity; maxZ = -Infinity;
+                project.walls.forEach(w => {
+                    minX = Math.min(minX, w.startX, w.endX); maxX = Math.max(maxX, w.startX, w.endX);
+                    minZ = Math.min(minZ, w.startZ, w.endZ); maxZ = Math.max(maxZ, w.startZ, w.endZ);
+                });
+            }
+            const width = Math.max(maxX - minX, 40);
+            const height = Math.max(maxZ - minZ, 40);
+            const scale = Math.min(600 / (width + 20), 400 / (height + 20));
+            
+            ctx.translate(canvas.width/2, canvas.height/2); 
+            ctx.scale(scale, scale);
+            ctx.translate(-(minX+maxX)/2, -(minZ+maxZ)/2);
+            
+            ctx.lineWidth = 2 / scale;
+            ctx.strokeStyle = '#2563eb';
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            
+            if (project.walls) {
+                project.walls.forEach(w => {
+                    ctx.beginPath();
+                    ctx.moveTo(w.startX, w.startZ);
+                    ctx.lineTo(w.endX, w.endZ);
+                    ctx.stroke();
+                });
+            }
+            
+            container.appendChild(canvas);
+            
+            const opt = {
+                margin:       10,
+                filename:     `${project.name.replace(/\s+/g, '_')}_Blueprint.pdf`,
+                image:        { type: 'jpeg', quality: 0.98 },
+                html2canvas:  { scale: 2, useCORS: true },
+                jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            };
+            
+            html2pdf().set(opt).from(container).save().then(() => {
+                showToast("Blueprint Downloaded Successfully!");
+            });
+        }
+
+        function updatePropertiesUI(obj) {
+            const noSelMsg = document.getElementById('no-selection-msg');
+            const selDetails = document.getElementById('selection-details');
+            const wallBendCtrl = document.getElementById('wall-bend-controls');
+            
+            if (!obj) {
+                if (noSelMsg) noSelMsg.classList.remove('hidden');
+                if (selDetails) selDetails.classList.add('hidden');
+                if (wallBendCtrl) wallBendCtrl.classList.add('hidden');
+                return;
+            }
+
+            if (noSelMsg) noSelMsg.classList.add('hidden');
+            if (selDetails) selDetails.classList.remove('hidden');
+
+            const propType = document.getElementById('prop-type');
+            const propCategory = document.getElementById('prop-category');
+            const propPrice = document.getElementById('prop-price');
+            
+            if (propType) propType.innerText = obj.userData.type || 'Object';
+            if (propCategory) propCategory.innerText = obj.userData.name || 'Custom Element';
+            if (propPrice) propPrice.innerText = obj.userData.price ? `$${obj.userData.price}` : '$0';
+
+            // Show curvature/bending controls specifically for Wall types
+            if (obj.userData.type === 'wall') {
+                wallBendCtrl.classList.remove('hidden');
+                const wallObj = AppState.walls.find(w => w.mesh === obj);
+                if (wallObj) {
+                    const currentCurvature = wallObj.curvature || 0;
+                    document.getElementById('wall-bend-slider').value = currentCurvature;
+                    document.getElementById('wall-bend-val').innerText = currentCurvature;
+                }
+            } else {
+                wallBendCtrl.classList.add('hidden');
+            }
+
+            // Special Roof Controls Height UI
+            const roofControls = document.getElementById('roof-controls');
+            if (roofControls) {
+                if (obj.userData.type === 'roof') {
+                    roofControls.classList.remove('hidden');
+                    document.getElementById('roof-height-slider').value = obj.position.y;
+                    document.getElementById('roof-height-val').innerText = obj.position.y.toFixed(1);
+                } else {
+                    roofControls.classList.add('hidden');
+                }
+            }
+
+            let mat = obj.userData.customMaterial;
+            if (!mat) {
+                let primColor = '#ffffff';
+                let secColor = '#cccccc';
+                let roughness = 0.9;
+                let metallic = 0.0;
+                let opacity = 1.0;
+                let glow = 0.0;
+
+                obj.traverse((child) => {
+                    if (child.isMesh && child.material) {
+                        if (child.userData.part === 'secondary') {
+                            if (child.material.color) secColor = '#' + child.material.color.getHexString();
+                        } else {
+                            if (child.material.color) primColor = '#' + child.material.color.getHexString();
+                            if (child.material.roughness !== undefined) roughness = child.material.roughness;
+                            if (child.material.metalness !== undefined) metallic = child.material.metalness;
+                            if (child.material.opacity !== undefined) opacity = child.material.opacity;
+                            if (child.material.emissiveIntensity !== undefined) glow = child.material.emissiveIntensity;
+                        }
+                    }
+                });
+
+                mat = {
+                    color: primColor,
+                    colorSecondary: secColor,
+                    roughness: roughness,
+                    metallic: metallic,
+                    opacity: opacity,
+                    glow: glow,
+                    preset: 'custom',
+                    texture: 'none'
+                };
+                obj.userData.customMaterial = mat;
+            }
+
+            document.getElementById('prop-mat-color').value = mat.color;
+            document.getElementById('prop-mat-color-hex').value = mat.color.toUpperCase();
+            document.getElementById('prop-mat-color-sec').value = mat.colorSecondary;
+            document.getElementById('prop-mat-color-sec-hex').value = mat.colorSecondary.toUpperCase();
+            
+            document.getElementById('prop-mat-roughness').value = mat.roughness;
+            document.getElementById('prop-mat-roughness-val').innerText = mat.roughness.toFixed(2);
+            document.getElementById('prop-mat-metallic').value = mat.metallic;
+            document.getElementById('prop-mat-metallic-val').innerText = mat.metallic.toFixed(2);
+            document.getElementById('prop-mat-opacity').value = mat.opacity;
+            document.getElementById('prop-mat-opacity-val').innerText = mat.opacity.toFixed(2);
+            document.getElementById('prop-mat-glow').value = mat.glow;
+            document.getElementById('prop-mat-glow-val').innerText = mat.glow.toFixed(1);
+            
+            document.getElementById('prop-mat-preset').value = mat.preset || 'custom';
+            document.getElementById('prop-mat-texture').value = mat.texture || 'none';
+            
+            updateRecentColorsUI();
+        }
+
+        function renderCatalog() {
+            const grid = document.getElementById('catalog-grid');
+            const query = document.getElementById('catalog-search').value.toLowerCase();
+            const filter = document.getElementById('catalog-filter').value;
+            
+            grid.innerHTML = '';
+            const filteredItems = ITEM_CATALOG.filter(item => {
+                const matchCategory = filter === 'all' || item.category === filter;
+                const matchSearch = item.name.toLowerCase().includes(query) || item.tags.includes(query);
+                return matchCategory && matchSearch;
+            });
+
+            if(filteredItems.length === 0) {
+                grid.innerHTML = `<div class="col-span-2 text-center text-xs text-gray-500 py-4">No items found. Try different keywords.</div>`;
+                return;
+            }
+
+            filteredItems.forEach(item => {
+                grid.innerHTML += `
+                    <div draggable="true" ondragstart="handleDragStart(event, '${item.id}')" onclick="addFurniture('${item.id}')" class="aspect-square bg-white border border-gray-200 rounded-xl flex flex-col items-center justify-center gap-2 hover:border-blue-400 cursor-grab transition group relative overflow-hidden shadow-sm">
+                        <div class="absolute top-1 left-1 px-1.5 py-0.5 bg-green-50 text-green-600 text-[8px] rounded font-bold border border-green-200">$${item.price}</div>
+                        <i class="fa-solid ${item.icon} text-2xl text-gray-400 group-hover:text-blue-500 transition-colors"></i>
+                        <span class="text-xs font-medium text-center px-1 text-darkText">${item.name}</span>
+                    </div>
+                `;
+            });
+        }
+
+        function switchEditorTab(tab) {
+            document.getElementById('tab-build').className = tab === 'build' ? 'flex-1 py-3 text-sm font-semibold bg-gray-50 border-b-2 border-blue-500 text-blue-600 transition' : 'flex-1 py-3 text-sm font-semibold text-gray-500 hover:text-darkText transition';
+            document.getElementById('tab-catalog').className = tab === 'catalog' ? 'flex-1 py-3 text-sm font-semibold bg-gray-50 border-b-2 border-blue-500 text-blue-600 transition' : 'flex-1 py-3 text-sm font-semibold text-gray-500 hover:text-darkText transition';
+            document.getElementById('tab-properties').className = tab === 'properties' ? 'flex-1 py-3 text-sm font-semibold bg-gray-50 border-b-2 border-blue-500 text-blue-600 transition' : 'flex-1 py-3 text-sm font-semibold text-gray-500 hover:text-darkText transition';
+            
+            document.getElementById('panel-build').style.display = tab === 'build' ? 'block' : 'none';
+            document.getElementById('panel-catalog').style.display = tab === 'catalog' ? 'flex' : 'none';
+            document.getElementById('panel-properties').style.display = tab === 'properties' ? 'block' : 'none';
+        }
+
+        function handleDragStart(e, itemId) { e.dataTransfer.setData('itemId', itemId); }
+
+        function toggleAuthMode(mode) {
+            if (mode === 'signup') {
+                document.getElementById('login-form').classList.add('hidden');
+                document.getElementById('signup-form').classList.remove('hidden');
+                document.getElementById('auth-title').innerText = 'Create an Account';
+            } else {
+                document.getElementById('signup-form').classList.add('hidden');
+                document.getElementById('login-form').classList.remove('hidden');
+                document.getElementById('auth-title').innerText = 'Welcome Back';
+            }
+        }
+
+        function handleLogin(e) {
+            e.preventDefault();
+            const user = document.getElementById('auth-user').value;
+            AppState.currentUser = { username: user.split('@')[0] }; 
+            localStorage.setItem('hs_user', JSON.stringify(AppState.currentUser));
+            document.getElementById('user-name-display').innerText = AppState.currentUser.username;
+            document.getElementById('user-avatar').innerText = AppState.currentUser.username[0].toUpperCase();
+            showToast("Logged in successfully!");
+            switchView('dashboard-view');
+            renderDashboard();
+        }
+
+        function handleSignup(e) {
+            e.preventDefault();
+            const pass = document.getElementById('signup-pass').value;
+            const confirm = document.getElementById('signup-confirm').value;
+            if (pass !== confirm) return showToast("Passwords do not match!", true);
+            if (pass.length < 6) return showToast("Password must be at least 6 characters.", true);
+
+            const name = document.getElementById('signup-name').value;
+            AppState.currentUser = { username: name.split(' ')[0], fullName: name };
+            localStorage.setItem('hs_user', JSON.stringify(AppState.currentUser));
+            document.getElementById('user-name-display').innerText = AppState.currentUser.username;
+            document.getElementById('user-avatar').innerText = AppState.currentUser.username[0].toUpperCase();
+            
+            showToast("Account created successfully!");
+            switchView('dashboard-view');
+            renderDashboard();
+        }
+
+        function logout() { AppState.currentUser = null; localStorage.removeItem('hs_user'); switchView('landing-view'); }
+
+        function renderDashboard() {
+            const grid = document.getElementById('projects-grid');
+            grid.innerHTML = '';
+            if(AppState.projects.length === 0) {
+                grid.innerHTML = `<div class="col-span-full text-center text-gray-500 py-10">No projects yet. Create one!</div>`;
+                return;
+            }
+            AppState.projects.forEach((p, index) => {
+                grid.innerHTML += `
+                    <div class="glass-panel bg-white p-1 rounded-2xl group cursor-pointer hover:border-blue-400 hover:shadow-lg transition border border-gray-200 flex flex-col">
+                        <div class="h-40 bg-skin-light rounded-xl relative overflow-hidden flex items-center justify-center" onclick="openProject(${index})">
+                            <i class="fa-solid fa-house text-4xl text-gray-300 group-hover:text-blue-500 transition"></i>
+                            <div class="absolute inset-0 bg-gradient-to-t from-gray-900/60 to-transparent"></div>
+                            <div class="absolute bottom-3 left-4">
+                                <h3 class="font-bold text-white truncate w-48">${p.name}</h3>
+                                <p class="text-xs text-gray-200">Last edited: ${new Date(p.updatedAt).toLocaleDateString()}</p>
+                            </div>
+                        </div>
+                        <div class="flex justify-between items-center p-3 px-4 bg-gray-50/50 mt-1 rounded-xl">
+                            <span class="text-xs font-semibold text-green-600">$${p.cost || 0}</span>
+                            <div class="flex items-center gap-3">
+                                <button onclick="requestRenameProject(${index})" class="text-gray-400 hover:text-blue-500 transition" title="Rename"><i class="fa-solid fa-pen text-sm"></i></button>
+                                <button onclick="requestDuplicateProject(${index})" class="text-gray-400 hover:text-green-500 transition" title="Duplicate"><i class="fa-solid fa-copy text-sm"></i></button>
+                                <button onclick="requestDeleteProject(${index})" class="text-gray-400 hover:text-red-500 transition" title="Delete"><i class="fa-solid fa-trash text-sm"></i></button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+
+        function createNewProject() {
+            AppState.projects.push({ id: Date.now(), name: `Project ${AppState.projects.length + 1}`, updatedAt: Date.now(), walls: [], furniture: [], roofs: [], cost: 0 });
+            saveData(); openProject(AppState.projects.length - 1);
+        }
+
+        function requestDeleteProject(index) {
+            AppState.deleteTargetIndex = index;
+            document.getElementById('custom-modal').classList.remove('hidden');
+            document.getElementById('custom-modal').classList.add('flex');
+            
+            document.getElementById('modal-confirm-btn').onclick = () => {
+                AppState.projects.splice(AppState.deleteTargetIndex, 1);
+                saveData(); renderDashboard(); renderBlueprints(); closeModal();
+                showToast("Project deleted.");
+            };
+        }
+        function closeModal() {
+            document.getElementById('custom-modal').classList.add('hidden');
+            document.getElementById('custom-modal').classList.remove('flex');
+        }
+
+        let targetRenameIndex = -1;
+        function requestRenameProject(index) {
+            targetRenameIndex = index;
+            document.getElementById('rename-input').value = AppState.projects[index].name;
+            document.getElementById('rename-modal').classList.remove('hidden');
+            document.getElementById('rename-modal').classList.add('flex');
+        }
+        function closeRenameModal() {
+            document.getElementById('rename-modal').classList.add('hidden');
+            document.getElementById('rename-modal').classList.remove('flex');
+        }
+        function confirmRenameProject() {
+            const newName = document.getElementById('rename-input').value.trim();
+            if(newName && targetRenameIndex !== -1) {
+                AppState.projects[targetRenameIndex].name = newName;
+                saveData(); renderDashboard(); renderBlueprints();
+                showToast("Project renamed successfully.");
+                closeRenameModal();
+            }
+        }
+
+        function requestDuplicateProject(index) {
+            const projectToCopy = AppState.projects[index];
+            const overlay = document.getElementById('build-animation-overlay');
+            const progressBar = document.getElementById('build-progress-bar');
+            
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+            
+            progressBar.style.transition = 'none';
+            progressBar.style.width = '0%';
+            
+            setTimeout(() => {
+                progressBar.style.transition = 'width 5s linear';
+                progressBar.style.width = '100%';
+            }, 50);
+
+            setTimeout(() => {
+                const newProject = JSON.parse(JSON.stringify(projectToCopy)); 
+                newProject.id = Date.now();
+                newProject.name = newProject.name + " (Copy)";
+                newProject.updatedAt = Date.now();
+                
+                AppState.projects.push(newProject);
+                saveData(); renderDashboard(); renderBlueprints();
+                
+                overlay.classList.add('hidden');
+                overlay.classList.remove('flex');
+                
+                showToast("Project successfully duplicated!");
+            }, 5000);
+        }
+
+        function openProject(index) {
+            AppState.currentProjectIndex = index;
+            const p = AppState.projects[index];
+            document.getElementById('editor-project-name').innerText = p.name;
+            switchView('editor-view');
+            setTimeout(() => {
+                Engine.clearScene();
+                if(p.walls) {
+                    p.walls.forEach(wData => Engine.rebuildWall(wData));
+                }
+                if(p.furniture) {
+                    p.furniture.forEach(fData => Engine.rebuildFurniture(fData));
+                }
+                if(p.roofs) {
+                    p.roofs.forEach(rData => Engine.rebuildRoof(rData));
+                }
+                
+                if(p.floorMaterial && Engine.floor) {
+                    Engine.floor.userData.customMaterial = p.floorMaterial;
+                    Engine.applyCustomMaterial(Engine.floor);
+                }
+                
+                Engine.updateCost(); setCameraMode('2D'); setTool('select');
+            }, 100);
+        }
+
+        function saveCurrentProject() {
+            if(AppState.currentProjectIndex === -1) return;
+            const p = AppState.projects[AppState.currentProjectIndex];
+            p.walls = AppState.walls.map(w => ({ 
+                startX: w.start.x, 
+                startY: w.start.y, 
+                startZ: w.start.z, 
+                endX: w.end.x, 
+                endY: w.end.y, 
+                endZ: w.end.z,
+                curvature: w.curvature || 0,
+                customMaterial: w.mesh.userData.customMaterial || null
+            }));
+            p.furniture = AppState.furniture.map(f => ({ 
+                itemId: f.itemId, 
+                x: f.mesh.position.x, 
+                y: f.mesh.position.y, 
+                z: f.mesh.position.z, 
+                rotationY: f.mesh.rotation.y,
+                customMaterial: f.mesh.userData.customMaterial || null
+            }));
+            p.roofs = AppState.roofs.map(r => ({ 
+                x: r.mesh.position.x, 
+                y: r.mesh.position.y, 
+                z: r.mesh.position.z, 
+                w: r.w, 
+                d: r.d,
+                customMaterial: r.mesh.userData.customMaterial || null
+            }));
+            if(Engine.floor && Engine.floor.userData.customMaterial) {
+                p.floorMaterial = Engine.floor.userData.customMaterial;
+            }
+            p.cost = AppState.cost; p.updatedAt = Date.now();
+            saveData(); showToast("Project Saved Successfully!");
+        }
+
+        function saveData() { localStorage.setItem('hs_projects', JSON.stringify(AppState.projects)); }
+        function exitEditor() { 
+            saveCurrentProject(); 
+            switchView('dashboard-view'); 
+            switchDashboardTab('projects'); 
+        }
+
+        function handleWalkthroughRequest() {
+            document.getElementById('walkthrough-save-modal').classList.remove('hidden');
+            document.getElementById('walkthrough-save-modal').classList.add('flex');
+        }
+
+        function confirmWalkthrough(shouldSave) {
+            closeWalkthroughModal();
+            if (shouldSave) saveCurrentProject();
+            startWalkthrough();
+        }
+
+        function closeWalkthroughModal() {
+            document.getElementById('walkthrough-save-modal').classList.add('hidden');
+            document.getElementById('walkthrough-save-modal').classList.remove('flex');
+        }
+
+        function setTool(toolName) {
+            AppState.tool = toolName;
+            document.querySelectorAll('.tool-btn').forEach(btn => btn.classList.remove('active'));
+            document.getElementById(`tool-${toolName}`)?.classList.add('active');
+            if(toolName === 'wall') Engine.controls.enabled = false;
+            else if (AppState.mode !== 'WALK') Engine.controls.enabled = true;
+            
+            if(toolName !== 'select') Engine.selectObject(null);
+        }
+
+        function setCameraMode(mode) {
+            if(AppState.mode === 'WALK') exitWalkthrough();
+            AppState.mode = mode;
+            document.getElementById('btn-mode-2d').className = mode === '2D' ? 'px-4 py-1.5 rounded-lg text-sm font-medium bg-white shadow-sm text-blue-600 transition' : 'px-4 py-1.5 rounded-lg text-sm font-medium text-gray-500 hover:text-darkText transition';
+            document.getElementById('btn-mode-3d').className = mode === '3D' ? 'px-4 py-1.5 rounded-lg text-sm font-medium bg-white shadow-sm text-blue-600 transition' : 'px-4 py-1.5 rounded-lg text-sm font-medium text-gray-500 hover:text-darkText transition';
+            Engine.switchCamera(mode);
+        }
+
+        function startWalkthrough() {
+            AppState.mode = 'WALK'; setTool('select'); 
+            Engine.initWalkthrough();
+            
+            document.getElementById('crosshair').style.display = 'block';
+            document.getElementById('immersive-ui').style.display = 'flex';
+            document.getElementById('editor-top-nav').style.display = 'none';
+            document.getElementById('editor-left-nav').style.display = 'none';
+            document.getElementById('editor-right-nav').style.display = 'none';
+        }
+
+        function exitWalkthrough() {
+            if (document.pointerLockElement) {
+                document.exitPointerLock();
+            }
+            document.getElementById('crosshair').style.display = 'none';
+            document.getElementById('immersive-ui').style.display = 'none';
+            document.getElementById('editor-top-nav').style.display = 'flex';
+            document.getElementById('editor-left-nav').style.display = 'flex';
+            document.getElementById('editor-right-nav').style.display = 'flex';
+            setCameraMode('3D');
+        }
+
+        function toggleTimeOfDay() {
+            AppState.isNight = !AppState.isNight;
+            const icon = document.getElementById('time-icon');
+            if(AppState.isNight) { icon.className = "fa-solid fa-moon text-blue-600"; Engine.setNightMode(true); } 
+            else { icon.className = "fa-solid fa-sun text-yellow-500"; Engine.setNightMode(false); }
+        }
+
+        function addFurniture(itemId) {
+            if(AppState.mode === 'WALK') return showToast("Cannot add in walkthrough mode", true);
+            setTool('select'); 
+            Engine.spawnFurnitureCenter(itemId);
+        }
+
+        function updateRecentColorsUI() {
+            const grid = document.getElementById('recent-colors-grid');
+            if(!grid) return;
+            grid.innerHTML = '';
+            AppState.recentColors.forEach(color => {
+                grid.innerHTML += `
+                    <button onclick="setQuickColor('${color}')" class="w-5 h-5 rounded-full border border-gray-200 shadow-sm transition transform hover:scale-110" style="background-color: ${color};" title="${color}"></button>
+                `;
+            });
+        }
+
+        function addToRecentColors(color) {
+            const index = AppState.recentColors.indexOf(color);
+            if(index !== -1) AppState.recentColors.splice(index, 1);
+            AppState.recentColors.unshift(color);
+            if(AppState.recentColors.length > 12) AppState.recentColors.pop();
+            localStorage.setItem('hs_recent_colors', JSON.stringify(AppState.recentColors));
+            updateRecentColorsUI();
+        }
+
+        function setQuickColor(hex) {
+            document.getElementById('prop-mat-color').value = hex;
+            document.getElementById('prop-mat-color-hex').value = hex;
+            updateAppearanceFromUI();
+        }
+
+        function setHexColor(target, val) {
+            if(/^#[0-9A-F]{6}$/i.test(val)) {
+                if(target === 'primary') {
+                    document.getElementById('prop-mat-color').value = val;
+                } else {
+                    document.getElementById('prop-mat-color-sec').value = val;
+                }
+                updateAppearanceFromUI();
+            }
+        }
+
+        function triggerEyedropper(target) {
+            const obj = Engine.selectedObject;
+            if(!obj) return;
+            
+            let colorHex = '#ffffff';
+            obj.traverse((child) => {
+                if(child.isMesh && child.material && child.material.color) {
+                    if(target === 'primary' && child.userData.part !== 'secondary') {
+                        colorHex = '#' + child.material.color.getHexString();
+                    } else if (target === 'secondary' && child.userData.part === 'secondary') {
+                        colorHex = '#' + child.material.color.getHexString();
+                    }
+                }
+            });
+            
+            if(target === 'primary') {
+                document.getElementById('prop-mat-color').value = colorHex;
+                document.getElementById('prop-mat-color-hex').value = colorHex;
+            } else {
+                document.getElementById('prop-mat-color-sec').value = colorHex;
+                document.getElementById('prop-mat-color-sec-hex').value = colorHex;
+            }
+            showToast(`Extracted style: ${colorHex}`);
+            updateAppearanceFromUI();
+        }
+
+        function applyMaterialPreset(preset) {
+            if(preset === 'custom') return;
+            const roughEl = document.getElementById('prop-mat-roughness');
+            const metalEl = document.getElementById('prop-mat-metallic');
+            const opacEl = document.getElementById('prop-mat-opacity');
+            const glowEl = document.getElementById('prop-mat-glow');
+
+            const presets = {
+                matte: { r: 0.9, m: 0.0, o: 1.0, g: 0.0 },
+                glossy: { r: 0.1, m: 0.15, o: 1.0, g: 0.0 },
+                metallic: { r: 0.2, m: 0.9, o: 1.0, g: 0.0 },
+                glass: { r: 0.1, m: 0.1, o: 0.35, g: 0.0 },
+                leather: { r: 0.65, m: 0.0, o: 1.0, g: 0.0 },
+                neon: { r: 0.5, m: 0.0, o: 1.0, g: 1.5 },
+                wood: { r: 0.7, m: 0.0, o: 1.0, g: 0.0 }
+            };
+
+            const data = presets[preset];
+            if(data) {
+                roughEl.value = data.r;
+                metalEl.value = data.m;
+                opacEl.value = data.o;
+                glowEl.value = data.g;
+                updateAppearanceFromUI();
+            }
+        }
+
+        function copyMaterialStyle() {
+            const obj = Engine.selectedObject;
+            if(!obj) return showToast("No active object selected to copy style", true);
+            
+            const mat = obj.userData.customMaterial;
+            if(mat) {
+                AppState.copiedMaterialStyle = JSON.parse(JSON.stringify(mat));
+            } else {
+                let primColor = '#ffffff';
+                let secColor = '#cccccc';
+                obj.traverse((child) => {
+                    if(child.isMesh && child.material && child.material.color) {
+                        if(child.userData.part === 'secondary') secColor = '#' + child.material.color.getHexString();
+                        else primColor = '#' + child.material.color.getHexString();
+                    }
+                });
+                AppState.copiedMaterialStyle = {
+                    color: primColor,
+                    colorSecondary: secColor,
+                    roughness: 0.5,
+                    metallic: 0.0,
+                    opacity: 1.0,
+                    glow: 0.0,
+                    preset: 'custom',
+                    texture: 'none'
+                };
+            }
+            showToast("Style copied to clipboard!");
+        }
+
+        function pasteMaterialStyle() {
+            if(!AppState.copiedMaterialStyle) return showToast("Copy a style first to paste!", true);
+            const obj = Engine.selectedObject;
+            if(!obj) return showToast("No target selection active", true);
+            
+            obj.userData.customMaterial = JSON.parse(JSON.stringify(AppState.copiedMaterialStyle));
+            Engine.applyCustomMaterial(obj);
+            updatePropertiesUI(obj);
+            showToast("Style pasted successfully!");
+            
+            checkForBulkApplication(obj.userData.customMaterial);
+        }
+
+        function generateRandomLuxuryPalette() {
+            const obj = Engine.selectedObject;
+            if(!obj) return;
+            
+            const palettes = [
+                { name: "Walnut & Brushed Brass", color: "#452e1c", colorSecondary: "#d4af37", roughness: 0.3, metallic: 0.7, preset: "wood" },
+                { name: "Noir Marble & Rose Gold", color: "#111111", colorSecondary: "#b87333", roughness: 0.1, metallic: 0.4, preset: "glossy" },
+                { name: "Emerald Forest & Velvet", color: "#0a3c2a", colorSecondary: "#fafaf9", roughness: 0.8, metallic: 0.0, preset: "leather" },
+                { name: "Scandinavian Oak & Alabaster", color: "#f5ebe1", colorSecondary: "#8b5a2b", roughness: 0.6, metallic: 0.0, preset: "wood" },
+                { name: "Industrial Stucco & Iron", color: "#78716c", colorSecondary: "#1e293b", roughness: 0.9, metallic: 0.8, preset: "matte" },
+                { name: "Alabaster Altar", color: "#ffffff", colorSecondary: "#e2e8f0", roughness: 0.05, metallic: 0.2, preset: "glossy" }
+            ];
+            
+            const selectedPalette = palettes[Math.floor(Math.random() * palettes.length)];
+            
+            document.getElementById('prop-mat-color').value = selectedPalette.color;
+            document.getElementById('prop-mat-color-hex').value = selectedPalette.color;
+            document.getElementById('prop-mat-color-sec').value = selectedPalette.colorSecondary;
+            document.getElementById('prop-mat-color-sec-hex').value = selectedPalette.colorSecondary;
+            
+            document.getElementById('prop-mat-roughness').value = selectedPalette.roughness;
+            document.getElementById('prop-mat-metallic').value = selectedPalette.metallic;
+            document.getElementById('prop-mat-opacity').value = 1.0;
+            document.getElementById('prop-mat-glow').value = 0.0;
+            document.getElementById('prop-mat-preset').value = selectedPalette.preset;
+            document.getElementById('prop-mat-texture').value = 'none';
+            
+            showToast(`Aesthetic match: ${selectedPalette.name}`);
+            updateAppearanceFromUI();
+        }
+
+        function checkForBulkApplication(customMaterial) {
+            const wallsApply = document.getElementById('bulk-apply-walls').checked;
+            const categoryApply = document.getElementById('bulk-apply-category').checked;
+            const obj = Engine.selectedObject;
+            if(!obj) return;
+            
+            if(wallsApply && obj.userData.type === 'wall') {
+                AppState.walls.forEach(w => {
+                    w.mesh.userData.customMaterial = JSON.parse(JSON.stringify(customMaterial));
+                    Engine.applyCustomMaterial(w.mesh);
+                });
+                showToast("Applied design system globally to all walls!");
+            }
+            
+            if(categoryApply && obj.userData.type === 'furniture' && obj.userData.itemId) {
+                const targetDef = ITEM_CATALOG.find(i => i.id === obj.userData.itemId);
+                if(targetDef) {
+                    AppState.furniture.forEach(f => {
+                        const currentDef = ITEM_CATALOG.find(i => i.id === f.itemId);
+                        if(currentDef && currentDef.category === targetDef.category) {
+                            f.mesh.userData.customMaterial = JSON.parse(JSON.stringify(customMaterial));
+                            Engine.applyCustomMaterial(f.mesh);
+                        }
+                    });
+                    showToast(`Synced visual styles for all ${targetDef.category.replace('_',' ')} items!`);
+                }
+            }
+        }
+
+        function updateAppearanceFromUI() {
+            const obj = Engine.selectedObject;
+            if(!obj) return;
+
+            const color = document.getElementById('prop-mat-color').value;
+            const colorSecondary = document.getElementById('prop-mat-color-sec').value;
+            const roughness = parseFloat(document.getElementById('prop-mat-roughness').value);
+            const metallic = parseFloat(document.getElementById('prop-mat-metallic').value);
+            const opacity = parseFloat(document.getElementById('prop-mat-opacity').value);
+            const glow = parseFloat(document.getElementById('prop-mat-glow').value);
+            const preset = document.getElementById('prop-mat-preset').value;
+            const texture = document.getElementById('prop-mat-texture').value;
+
+            document.getElementById('prop-mat-color-hex').value = color.toUpperCase();
+            document.getElementById('prop-mat-color-sec-hex').value = colorSecondary.toUpperCase();
+            
+            document.getElementById('prop-mat-roughness-val').innerText = roughness.toFixed(2);
+            document.getElementById('prop-mat-metallic-val').innerText = metallic.toFixed(2);
+            document.getElementById('prop-mat-opacity-val').innerText = opacity.toFixed(2);
+            document.getElementById('prop-mat-glow-val').innerText = glow.toFixed(1);
+
+            obj.userData.customMaterial = {
+                color,
+                colorSecondary,
+                roughness,
+                metallic,
+                opacity,
+                glow,
+                preset,
+                texture
+            };
+
+            addToRecentColors(color);
+            addToRecentColors(colorSecondary);
+
+            Engine.applyCustomMaterial(obj);
+            checkForBulkApplication(obj.userData.customMaterial);
+        }
+
+        const Engine = {
+            initialized: false, scene: null, camera: null, renderer: null, controls: null, grid: null, floor: null, ambientLight: null, dirLight: null,
+            raycaster: new THREE.Raycaster(), downRaycaster: new THREE.Raycaster(), forwardRaycaster: new THREE.Raycaster(), mouse: new THREE.Vector2(), plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
+            isDrawing: false, tempWall: null, wallStartPoint: null, selectedObject: null, selectionHelper: null, isDragging: false, dragOffset: new THREE.Vector3(), floorIntersect: new THREE.Vector3(), lastTapTime: 0,
+            
+            // Walkthrough state parameters
+            walkMode: false, velocity: new THREE.Vector3(), direction: new THREE.Vector3(), 
+            moveForward: false, moveBackward: false, moveLeft: false, moveRight: false, 
+            isSprinting: false, canJump: false, prevTime: performance.now(), 
+            yawObject: new THREE.Object3D(), pitchObject: new THREE.Object3D(),
+            playerHeight: 6, jumpVelocity: 40, gravity: 90, walkSpeed: 150, sprintMultiplier: 2.2,
+
+            proceduralTextures: {},
+
+            matWall: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }),
+            matRoof: new THREE.MeshStandardMaterial({ color: 0xcccccc, roughness: 0.9 }),
+            matFloor: new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.9 }), 
+            
+            init: function() {
+                const canvas = document.getElementById('webgl-canvas');
+                this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+                this.renderer.setPixelRatio(window.devicePixelRatio);
+                this.renderer.shadowMap.enabled = true;
+
+                this.scene = new THREE.Scene();
+                this.scene.background = new THREE.Color(0xd1d5db); 
+                this.scene.fog = new THREE.FogExp2(0xd1d5db, 0.012);
+
+                this.camera = new THREE.PerspectiveCamera(60, window.innerWidth/innerHeight, 0.1, 1000);
+                this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
+                this.controls.enableDamping = true; this.controls.dampingFactor = 0.05; this.controls.maxPolarAngle = Math.PI / 2 - 0.05;
+
+                this.ambientLight = new THREE.AmbientLight(0xffffff, 0.7); this.scene.add(this.ambientLight);
+                this.dirLight = new THREE.DirectionalLight(0xffffff, 0.6); this.dirLight.position.set(50, 100, 50);
+                this.dirLight.castShadow = true; this.scene.add(this.dirLight);
+
+                const floorGeo = new THREE.PlaneGeometry(300, 300);
+                this.floor = new THREE.Mesh(floorGeo, this.matFloor);
+                this.floor.rotation.x = -Math.PI / 2; this.floor.receiveShadow = true; 
+                this.floor.userData = { type: 'ground', name: 'Ground Floor Area' };
+                this.scene.add(this.floor);
+                
+                this.grid = new THREE.GridHelper(300, 150, 0x9ca3af, 0xd1d5db); this.grid.position.y = 0.01; this.scene.add(this.grid);
+
+                this.yawObject.add(this.pitchObject); this.pitchObject.add(this.camera); this.scene.add(this.yawObject);
+
+                window.addEventListener('resize', () => this.resize());
+                canvas.addEventListener('pointerdown', (e) => this.onPointerDown(e));
+                canvas.addEventListener('pointermove', (e) => this.onPointerMove(e));
+                canvas.addEventListener('pointerup', (e) => this.onPointerUp(e));
+                window.addEventListener('keydown', (e) => this.onKeyDown(e));
+                window.addEventListener('keyup', (e) => this.onKeyUp(e));
+                
+                canvas.addEventListener('dragover', (e) => e.preventDefault());
+                canvas.addEventListener('drop', (e) => {
+                    e.preventDefault(); const id = e.dataTransfer.getData('itemId');
+                    if(id) {
+                        const intersect = this.getIntersection(e);
+                        if(intersect && intersect.type === 'floor') {
+                            this.spawnFurnitureAt(id, intersect.point); setTool('select');
+                        }
+                    }
+                });
+
+                document.addEventListener('pointerlockchange', () => { 
+                    if (document.pointerLockElement !== canvas) { 
+                        if(AppState.mode === 'WALK') exitWalkthrough(); 
+                    } 
+                });
+                this.initialized = true; this.animate();
+            },
+
+            getOrCreateTexture: function(pattern, baseColorHex, accentColorHex) {
+                const key = `${pattern}_${baseColorHex}_${accentColorHex}`;
+                if(this.proceduralTextures[key]) return this.proceduralTextures[key];
+
+                const canvas = document.createElement('canvas');
+                canvas.width = 256;
+                canvas.height = 256;
+                const ctx = canvas.getContext('2d');
+
+                ctx.fillStyle = baseColorHex;
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.strokeStyle = accentColorHex;
+
+                if (pattern === 'marble') {
+                    ctx.lineWidth = 1;
+                    for (let i = 0; i < 5; i++) {
+                        ctx.beginPath();
+                        let cx = Math.random() * 256;
+                        let cy = 0;
+                        ctx.moveTo(cx, cy);
+                        while (cy < 256) {
+                            cx += (Math.random() - 0.5) * 15;
+                            cy += Math.random() * 20;
+                            ctx.lineTo(cx, cy);
+                        }
+                        ctx.stroke();
+                    }
+                } else if (pattern === 'wood') {
+                    ctx.lineWidth = 1.5;
+                    ctx.globalAlpha = 0.35;
+                    for (let x = 0; x < 256; x += 6) {
+                        ctx.beginPath();
+                        ctx.moveTo(x + (Math.random() - 0.5) * 5, 0);
+                        ctx.bezierCurveTo(
+                            x + 5, 80,
+                            x - 5, 170,
+                            x + (Math.random() - 0.5) * 5, 256
+                        );
+                        ctx.stroke();
+                    }
+                } else if (pattern === 'concrete') {
+                    ctx.fillStyle = accentColorHex;
+                    ctx.globalAlpha = 0.15;
+                    for (let i = 0; i < 2000; i++) {
+                        const rx = Math.random() * 256;
+                        const ry = Math.random() * 256;
+                        const rs = Math.random() * 1.5 + 0.5;
+                        ctx.fillRect(rx, ry, rs, rs);
+                    }
+                } else if (pattern === 'tiles') {
+                    ctx.lineWidth = 1.5;
+                    ctx.globalAlpha = 0.5;
+                    for (let y = 0; y <= 256; y += 32) {
+                        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+                    }
+                    for (let y = 0; y < 256; y += 32) {
+                        const offset = (y / 32) % 2 === 0 ? 0 : 32;
+                        for (let x = offset; x <= 256; x += 64) {
+                            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 32); ctx.stroke();
+                        }
+                    }
+                } else if (pattern === 'wallpaper') {
+                    ctx.lineWidth = 1;
+                    ctx.globalAlpha = 0.4;
+                    for (let i = -256; i < 256; i += 32) {
+                        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 256, 256); ctx.stroke();
+                        ctx.beginPath(); ctx.moveTo(i + 256, 0); ctx.lineTo(i, 256); ctx.stroke();
+                    }
+                }
+
+                const tex = new THREE.CanvasTexture(canvas);
+                tex.wrapS = THREE.RepeatWrapping;
+                tex.wrapT = THREE.RepeatWrapping;
+                tex.repeat.set(2, 2);
+                this.proceduralTextures[key] = tex;
+                return tex;
+            },
+
+            applyCustomMaterial: function(obj) {
+                const params = obj.userData.customMaterial;
+                if(!params) return;
+
+                obj.traverse((child) => {
+                    if (child.isMesh) {
+                        if (child.userData.originalColor === undefined) {
+                            child.userData.originalColor = child.material.color.getHex();
+                            child.userData.originalRoughness = child.material.roughness;
+                            child.userData.originalMetalness = child.material.metalness;
+                            child.userData.originalOpacity = child.material.opacity;
+                            child.userData.originalTransparent = child.material.transparent;
+                            child.userData.originalEmissive = child.material.emissive.getHex();
+                            child.userData.originalEmissiveIntensity = child.material.emissiveIntensity;
+                        }
+
+                        if(!child.material.isClonedCustom) {
+                            child.material = child.material.clone();
+                            child.material.isClonedCustom = true;
+                        }
+
+                        let targetColor = params.color;
+                        if(child.userData.part === 'secondary' && params.colorSecondary) {
+                            targetColor = params.colorSecondary;
+                        }
+
+                        child.material.color.set(targetColor);
+                        child.material.roughness = params.roughness;
+                        child.material.metalness = params.metallic;
+                        child.material.opacity = params.opacity;
+                        child.material.transparent = params.opacity < 1.0;
+
+                        if(params.glow > 0) {
+                            child.material.emissive.set(targetColor);
+                            child.material.emissiveIntensity = params.glow;
+                        } else {
+                            child.material.emissive.setHex(0x000000);
+                            child.material.emissiveIntensity = 0;
+                        }
+
+                        if(params.texture && params.texture !== 'none') {
+                            const tex = this.getOrCreateTexture(params.texture, targetColor, params.colorSecondary || '#cccccc');
+                            child.material.map = tex;
+                        } else {
+                            child.material.map = null;
+                        }
+
+                        child.material.needsUpdate = true;
+                    }
+                });
+            },
+
+            resetMaterialToDefault: function() {
+                const obj = this.selectedObject;
+                if(!obj) return;
+                
+                delete obj.userData.customMaterial;
+                obj.traverse((child) => {
+                    if(child.isMesh && child.userData.originalColor !== undefined) {
+                        child.material.color.setHex(child.userData.originalColor);
+                        child.material.roughness = child.userData.originalRoughness;
+                        child.material.metalness = child.userData.originalMetalness;
+                        child.material.opacity = child.userData.originalOpacity;
+                        child.material.transparent = child.userData.originalTransparent;
+                        child.material.emissive.setHex(child.userData.originalEmissive);
+                        child.material.emissiveIntensity = child.userData.originalEmissiveIntensity;
+                        child.material.map = null;
+                        child.material.needsUpdate = true;
+                    }
+                });
+                updatePropertiesUI(obj);
+                showToast("Layout reverted to defaults.");
+            },
+
+            selectObject: function(obj) {
+                if(this.selectionHelper) { this.scene.remove(this.selectionHelper); this.selectionHelper = null; }
+                this.selectedObject = obj;
+                if(obj) {
+                    this.selectionHelper = new THREE.BoxHelper(obj, 0x3b82f6); this.scene.add(this.selectionHelper);
+                    updatePropertiesUI(obj);
+                    switchEditorTab('properties');
+                } else { updatePropertiesUI(null); }
+            },
+
+            deleteSelected: function() {
+                if(!this.selectedObject) return;
+                this.scene.remove(this.selectedObject);
+                if(this.selectedObject.userData.type === 'wall') AppState.walls = AppState.walls.filter(w => w.mesh !== this.selectedObject);
+                else if(this.selectedObject.userData.type === 'roof') AppState.roofs = AppState.roofs.filter(r => r.mesh !== this.selectedObject);
+                else AppState.furniture = AppState.furniture.filter(f => f.mesh !== this.selectedObject);
+                this.selectObject(null); this.updateCost(); showToast("Item deleted");
+            },
+
+            moveSelected: function(direction) {
+                if(!this.selectedObject) return;
+                const step = 1;
+                
+                // Track start & end deltas for walls
+                let deltaX = 0, deltaZ = 0;
+                switch(direction) {
+                    case 'up': deltaZ = -step; break;
+                    case 'down': deltaZ = step; break;
+                    case 'left': deltaX = -step; break;
+                    case 'right': deltaX = step; break;
+                }
+                
+                this.selectedObject.position.x += deltaX;
+                this.selectedObject.position.z += deltaZ;
+
+                if (this.selectedObject.userData.type === 'wall') {
+                    const wallObj = AppState.walls.find(w => w.mesh === this.selectedObject);
+                    if (wallObj) {
+                        wallObj.start.x += deltaX;
+                        wallObj.start.z += deltaZ;
+                        wallObj.end.x += deltaX;
+                        wallObj.end.z += deltaZ;
+                    }
+                }
+                
+                if(this.selectionHelper) this.selectionHelper.update();
+            },
+
+            autoFixSelected: function() {
+                if(!this.selectedObject) return;
+
+                if (this.selectedObject.userData.type === 'wall') {
+                    const wallObj = AppState.walls.find(w => w.mesh === this.selectedObject);
+                    if (wallObj) {
+                        const start = wallObj.start;
+                        const end = wallObj.end;
+                        const dx = end.x - start.x;
+                        const dz = end.z - start.z;
+                        
+                        if (Math.abs(dx) > Math.abs(dz)) {
+                            end.z = start.z; 
+                        } else {
+                            end.x = start.x; 
+                        }
+
+                        start.x = Math.round(start.x);
+                        start.z = Math.round(start.z);
+                        end.x = Math.round(end.x);
+                        end.z = Math.round(end.z);
+
+                        this.scene.remove(wallObj.mesh);
+
+                        const curv = wallObj.curvature || 0;
+                        const mesh = this.buildWallMesh(start, end, curv);
+                        
+                        if (wallObj.mesh.userData.customMaterial) {
+                            mesh.userData.customMaterial = wallObj.mesh.userData.customMaterial;
+                        }
+                        
+                        wallObj.mesh = mesh;
+                        
+                        if (mesh.userData.customMaterial) {
+                            this.applyCustomMaterial(mesh);
+                        }
+                        
+                        this.selectObject(mesh);
+                        this.updateCost();
+                        showToast("Wall snapped straight & aligned to grid!");
+                        return;
+                    }
+                }
+
+                if (this.selectedObject.userData.type === 'roof') {
+                    this.selectedObject.position.x = Math.round(this.selectedObject.position.x);
+                    this.selectedObject.position.z = Math.round(this.selectedObject.position.z);
+                    this.selectedObject.rotation.y = 0; 
+                    if(this.selectionHelper) this.selectionHelper.update();
+                    showToast("Roof Slab aligned perfectly to structural grid!");
+                    return;
+                }
+
+                if (this.selectedObject && this.selectedObject !== this.floor) {
+                    this.selectedObject.position.x = Math.round(this.selectedObject.position.x);
+                    this.selectedObject.position.z = Math.round(this.selectedObject.position.z);
+
+                    const currentRot = this.selectedObject.rotation.y;
+                    const snappedRot = Math.round(currentRot / (Math.PI / 2)) * (Math.PI / 2);
+                    this.selectedObject.rotation.y = snappedRot;
+
+                    if(this.selectionHelper) this.selectionHelper.update();
+                    showToast("Item coordinates & rotation aligned!");
+                }
+            },
+
+            rotateSelected: function() {
+                if(this.selectedObject && this.selectedObject.userData.type !== 'wall' && this.selectedObject.userData.type !== 'roof') {
+                    this.selectedObject.rotation.y += Math.PI / 4;
+                    if(this.selectionHelper) this.selectionHelper.update();
+                } else showToast("Only furniture/doors can be rotated", true);
+            },
+
+            updateSelectedRoofHeight: function(val) {
+                if(this.selectedObject && this.selectedObject.userData.type === 'roof') {
+                    this.selectedObject.position.y = parseFloat(val);
+                    document.getElementById('roof-height-val').innerText = parseFloat(val).toFixed(1);
+                    if(this.selectionHelper) this.selectionHelper.update();
+                }
+            },
+
+            // ====================================================
+            // REAL-TIME WALL BENDING / CURVATURE GENERATOR
+            // ====================================================
+            updateSelectedWallCurvature: function(val) {
+                const obj = this.selectedObject;
+                if (!obj) return;
+                
+                const wallObj = AppState.walls.find(w => w.mesh === obj);
+                if (!wallObj) return;
+
+                wallObj.curvature = parseFloat(val);
+                document.getElementById('wall-bend-val').innerText = val;
+
+                // Cache material configuration
+                const customMat = wallObj.mesh.userData.customMaterial;
+
+                // Remove old segmented/straight wall mesh
+                this.scene.remove(wallObj.mesh);
+
+                // Build curve segments
+                const newMesh = this.buildWallMesh(wallObj.start, wallObj.end, wallObj.curvature);
+                wallObj.mesh = newMesh;
+
+                if (customMat) {
+                    newMesh.userData.customMaterial = customMat;
+                    this.applyCustomMaterial(newMesh);
+                }
+
+                this.selectObject(newMesh);
+                this.updateCost();
+            },
+
+            clearScene: function() {
+                this.selectObject(null);
+                AppState.walls.forEach(w => this.scene.remove(w.mesh)); AppState.furniture.forEach(f => this.scene.remove(f.mesh)); AppState.roofs.forEach(r => this.scene.remove(r.mesh));
+                AppState.walls = []; AppState.furniture = []; AppState.roofs = []; this.updateCost();
+                
+                delete this.floor.userData.customMaterial;
+                this.floor.material = this.matFloor;
+                this.floor.material.needsUpdate = true;
+            },
+
+            resize: function() { this.camera.aspect = window.innerWidth / window.innerHeight; this.camera.updateProjectionMatrix(); this.renderer.setSize(window.innerWidth, window.innerHeight); },
+            
+            resetCameraHard: function() {
+                gsap.killTweensOf(this.camera.position);
+                gsap.killTweensOf(this.controls.target);
+                
+                this.scene.add(this.camera);
+
+                this.walkMode = false;
+                this.velocity.set(0, 0, 0);
+                this.moveForward = false;
+                this.moveBackward = false;
+                this.moveLeft = false;
+                this.moveRight = false;
+                this.isSprinting = false;
+
+                if (document.pointerLockElement) {
+                    document.exitPointerLock();
+                }
+
+                document.getElementById('crosshair').style.display = 'none';
+                document.getElementById('immersive-ui').style.display = 'none';
+                document.getElementById('editor-top-nav').style.display = 'flex';
+                document.getElementById('editor-left-nav').style.display = 'flex';
+                document.getElementById('editor-right-nav').style.display = 'flex';
+
+                this.camera.position.set(40, 80, 80);
+                this.camera.rotation.set(0, 0, 0);
+                this.controls.target.set(0, 0, 0);
+                
+                this.controls.enabled = true;
+                this.controls.enableRotate = true;
+                this.controls.enablePitch = true;
+                this.controls.update();
+
+                AppState.mode = '3D';
+                document.getElementById('btn-mode-2d').className = 'px-4 py-1.5 rounded-lg text-sm font-medium text-gray-500 hover:text-darkText transition';
+                document.getElementById('btn-mode-3d').className = 'px-4 py-1.5 rounded-lg text-sm font-medium bg-white shadow-sm text-blue-600 transition';
+
+                showToast("Emergency Camera Reset Applied!");
+            },
+
+            switchCamera: function(mode) {
+                if (this.walkMode) {
+                    this.resetCameraHard();
+                    if (mode === '3D') return;
+                }
+                
+                this.controls.enabled = false;
+                
+                if(mode === '2D') { 
+                    gsap.to(this.camera.position, { x: 0, y: 120, z: 0, duration: 0.8, ease: "power2.out" }); 
+                    gsap.to(this.controls.target, { 
+                        x: 0, y: 0, z: 0, 
+                        duration: 0.8, 
+                        onUpdate: () => this.controls.update(),
+                        onComplete: () => {
+                            this.controls.enabled = true;
+                            this.controls.enableRotate = false; 
+                            this.controls.enablePitch = false; 
+                        }
+                    }); 
+                } 
+                else if (mode === '3D') { 
+                    gsap.to(this.camera.position, { 
+                        x: 40, y: 80, z: 80, 
+                        duration: 0.8, 
+                        ease: "power2.out"
+                    });
+                    
+                    gsap.to(this.controls.target, { 
+                        x: 0, y: 0, z: 0, 
+                        duration: 0.8,
+                        onUpdate: () => this.controls.update(),
+                        onComplete: () => {
+                            this.controls.enabled = true;
+                            this.controls.enableRotate = true; 
+                            this.controls.enablePitch = true;
+                        }
+                    });
+                }
+            },
+
+            setNightMode: function(isNight) {
+                gsap.to(this.scene.background, { r: isNight?0.05:0.95, g: isNight?0.05:0.95, b: isNight?0.08:0.96, duration: 1 });
+                this.scene.fog.color.setHex(isNight ? 0x0d0d14 : 0xf3f4f6);
+                gsap.to(this.ambientLight, { intensity: isNight ? 0.2 : 0.7, duration: 1 }); gsap.to(this.dirLight, { intensity: isNight ? 0.1 : 0.6, duration: 1 });
+            },
+
+            getIntersection: function(e) {
+                this.mouse.x = (e.clientX / window.innerWidth) * 2 - 1; 
+                this.mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                this.raycaster.setFromCamera(this.mouse, this.camera);
+                
+                if (this.isDragging && this.selectedObject) { 
+                    // Raycast against infinite horizontal plane representing current item elevation
+                    this.plane.constant = -this.selectedObject.position.y;
+                    this.raycaster.ray.intersectPlane(this.plane, this.floorIntersect); 
+                    if(this.floorIntersect) return { type: 'drag', point: this.floorIntersect.clone() }; 
+                    return null; 
+                }
+                
+                const objects = [...AppState.furniture.map(f=>f.mesh), ...AppState.walls.map(w=>w.mesh), ...AppState.roofs.map(r=>r.mesh), this.floor];
+                const objIntersects = this.raycaster.intersectObjects(objects, true);
+                
+                if(objIntersects.length > 0) {
+                    const intersectedObj = objIntersects[0].object.userData.parent || objIntersects[0].object;
+                    
+                    if(intersectedObj === this.floor) {
+                        const snap = 1;
+                        this.plane.constant = 0;
+                        this.raycaster.ray.intersectPlane(this.plane, this.floorIntersect);
+                        return { type: 'floor', point: new THREE.Vector3(Math.round(this.floorIntersect.x/snap)*snap, 0, Math.round(this.floorIntersect.z/snap)*snap) };
+                    }
+                    
+                    if (intersectedObj.userData.type === 'roof' && AppState.tool === 'wall') {
+                        const snap = 1;
+                        return { type: 'floor', point: new THREE.Vector3(Math.round(objIntersects[0].point.x/snap)*snap, intersectedObj.position.y, Math.round(objIntersects[0].point.z/snap)*snap) };
+                    }
+                    return { type: 'object', object: intersectedObj, point: objIntersects[0].point };
+                }
+                
+                this.plane.constant = 0;
+                this.raycaster.ray.intersectPlane(this.plane, this.floorIntersect);
+                if(this.floorIntersect) { 
+                    const snap = 1; 
+                    return { type: 'floor', point: new THREE.Vector3(Math.round(this.floorIntersect.x/snap)*snap, 0, Math.round(this.floorIntersect.z/snap)*snap) }; 
+                }
+                return null;
+            },
+
+            onPointerDown: function(e) {
+                if(this.walkMode) return;
+                const currentTime = new Date().getTime(); const tapLength = currentTime - this.lastTapTime;
+                let isDoubleTap = (tapLength < 300 && tapLength > 0); this.lastTapTime = currentTime;
+                const intersect = this.getIntersection(e);
+
+                if (AppState.tool === 'select') {
+                    if (intersect && intersect.object === this.floor && isDoubleTap) {
+                        this.selectObject(this.floor);
+                        showToast("Floor Surface Selected");
+                        return;
+                    }
+                    
+                    if(intersect && intersect.type === 'object') {
+                        if(isDoubleTap) { 
+                            this.selectObject(intersect.object); 
+                            showToast("Item Selected for Editing"); 
+                        } else if (!this.selectedObject || this.selectedObject !== intersect.object) { 
+                            this.selectObject(intersect.object); 
+                        }
+                        
+                        // Let drag system initialize for ALL placeables including walls and roofs
+                        this.isDragging = true;
+                        if(this.selectedObject && this.selectedObject !== this.floor) { 
+                            // Copy offset from current touch coordinate
+                            this.dragOffset.copy(intersect.point).sub(this.selectedObject.position); 
+                            // Disable camera rotation instantly so drag feels precise
+                            this.controls.enabled = false; 
+                        }
+                    } else if (intersect && intersect.type === 'floor' && !isDoubleTap) { this.selectObject(null); }
+                } else if (AppState.tool === 'wall') {
+                    if (intersect && intersect.type === 'floor') { this.isDrawing = true; this.wallStartPoint = intersect.point; this.createTempWall(); }
+                } else if (AppState.tool === 'delete' && intersect && intersect.type === 'object') {
+                    this.selectObject(intersect.object); this.deleteSelected();
+                }
+            },
+
+            onPointerMove: function(e) {
+                if(this.walkMode && document.pointerLockElement === this.renderer.domElement) {
+                    this.yawObject.rotation.y -= (e.movementX || 0) * 0.002; this.pitchObject.rotation.x -= (e.movementY || 0) * 0.002;
+                    this.pitchObject.rotation.x = Math.max(-Math.PI/2, Math.min(Math.PI/2, this.pitchObject.rotation.x));
+                    
+                    if(this.moveForward || this.moveBackward || this.moveLeft || this.moveRight) {
+                        document.getElementById('webgl-canvas').classList.add('walking-bob');
+                    } else {
+                        document.getElementById('webgl-canvas').classList.remove('walking-bob');
+                    }
+                    return;
+                }
+                const intersect = this.getIntersection(e); if(!intersect) return;
+                
+                if(this.isDrawing && AppState.tool === 'wall') {
+                    const endPt = intersect.point.clone();
+                    endPt.y = this.wallStartPoint.y;
+                    this.updateTempWall(endPt);
+                }
+                else if (this.isDragging && this.selectedObject && this.selectedObject !== this.floor) {
+                    const newX = intersect.point.x - this.dragOffset.x;
+                    const newZ = intersect.point.z - this.dragOffset.z;
+                    
+                    const deltaX = newX - this.selectedObject.position.x;
+                    const deltaZ = newZ - this.selectedObject.position.z;
+                    
+                    this.selectedObject.position.x = newX;
+                    this.selectedObject.position.z = newZ;
+
+                    // Dynamically map translation deltas to structural database arrays
+                    if (this.selectedObject.userData.type === 'wall') {
+                        const wallObj = AppState.walls.find(w => w.mesh === this.selectedObject);
+                        if (wallObj) {
+                            wallObj.start.x += deltaX;
+                            wallObj.start.z += deltaZ;
+                            wallObj.end.x += deltaX;
+                            wallObj.end.z += deltaZ;
+                        }
+                    } else if (this.selectedObject.userData.type === 'roof') {
+                        const roofObj = AppState.roofs.find(r => r.mesh === this.selectedObject);
+                        if (roofObj) {
+                            roofObj.x = newX;
+                            roofObj.z = newZ;
+                        }
+                    } else {
+                        const furnObj = AppState.furniture.find(f => f.mesh === this.selectedObject);
+                        if (furnObj) {
+                            furnObj.x = newX;
+                            furnObj.z = newZ;
+                        }
+                    }
+                    
+                    if(this.selectionHelper) this.selectionHelper.update();
+                }
+            },
+
+            onPointerUp: function(e) {
+                if(this.isDrawing && AppState.tool === 'wall') {
+                    this.isDrawing = false; const intersect = this.getIntersection(e);
+                    if(intersect) {
+                        const endPt = intersect.point.clone();
+                        endPt.y = this.wallStartPoint.y;
+                        if(endPt.distanceTo(this.wallStartPoint) > 1) this.finalizeWall(endPt);
+                        else if (this.tempWall) this.scene.remove(this.tempWall);
+                    } else if (this.tempWall) this.scene.remove(this.tempWall);
+                    this.tempWall = null;
+                }
+                
+                // Release drag state and re-enable Orbit Camera Controls
+                this.isDragging = false; 
+                if(AppState.mode !== '2D') this.controls.enabled = true;
+            },
+
+            onKeyDown: function(e) {
+                if (e.ctrlKey && (e.code === 'KeyE' || e.key.toLowerCase() === 'e')) {
+                    e.preventDefault();
+                    this.resetCameraHard();
+                    return;
+                }
+
+                if(this.walkMode) { 
+                    switch(e.code) { 
+                        case 'KeyW': this.moveForward=true; break; 
+                        case 'KeyA': this.moveLeft=true; break; 
+                        case 'KeyS': this.moveBackward=true; break; 
+                        case 'KeyD': this.moveRight=true; break; 
+                        case 'ShiftLeft': case 'ShiftRight': this.isSprinting = true; break;
+                        case 'Space': 
+                            if(this.canJump) { this.velocity.y += this.jumpVelocity; this.canJump = false; }
+                            break;
+                    } 
+                }
+                else { 
+                    if(e.code==='KeyR' && this.selectedObject) this.rotateSelected(); 
+                    if(e.code==='KeyF' && this.selectedObject) this.autoFixSelected(); 
+                    if((e.code==='Delete'||e.code==='Backspace') && this.selectedObject) this.deleteSelected(); 
+                }
+            },
+
+            createTempWall: function() { this.tempWall = new THREE.Mesh(new THREE.BoxGeometry(1, 10, 0.5), new THREE.MeshBasicMaterial({color: 0x3b82f6, transparent: true, opacity: 0.5})); this.scene.add(this.tempWall); },
+            updateTempWall: function(ep) {
+                if(!this.tempWall) return; const dist = this.wallStartPoint.distanceTo(ep);
+                this.tempWall.scale.set(dist, 1, 1); 
+                this.tempWall.position.set((this.wallStartPoint.x+ep.x)/2, this.wallStartPoint.y + 5, (this.wallStartPoint.z+ep.z)/2);
+                this.tempWall.rotation.y = -Math.atan2(ep.z-this.wallStartPoint.z, ep.x-this.wallStartPoint.x);
+            },
+            finalizeWall: function(ep) { 
+                this.scene.remove(this.tempWall); 
+                const mesh = this.buildWallMesh(this.wallStartPoint, ep, 0); 
+                AppState.walls.push({ start: this.wallStartPoint.clone(), end: ep.clone(), mesh: mesh, curvature: 0 });
+                this.updateCost();
+            },
+            
+            rebuildWall: function(data) { 
+                const sy = data.startY || 0; const ey = data.endY || 0;
+                const curv = data.curvature || 0;
+                const mesh = this.buildWallMesh(new THREE.Vector3(data.startX, sy, data.startZ), new THREE.Vector3(data.endX, ey, data.endZ), curv); 
+                
+                AppState.walls.push({ 
+                    start: new THREE.Vector3(data.startX, sy, data.startZ), 
+                    end: new THREE.Vector3(data.endX, ey, data.endZ), 
+                    mesh: mesh,
+                    curvature: curv
+                });
+
+                if (data.customMaterial) {
+                    mesh.userData.customMaterial = data.customMaterial;
+                    this.applyCustomMaterial(mesh);
+                }
+                this.updateCost();
+            },
+            
+            // ====================================================
+            // ARC MESH BUILDER FOR CURVED & STRAIGHT WALLS
+            // ====================================================
+            buildWallMesh: function(start, end, curvature = 0) {
+                if (curvature === 0) {
+                    // Optimized single-segment mesh for straight structures
+                    const dist = start.distanceTo(end);
+                    const mesh = new THREE.Mesh(new THREE.BoxGeometry(dist + 0.5, 10, 0.5), this.matWall.clone());
+                    mesh.position.set((start.x+end.x)/2, start.y + 5, (start.z+end.z)/2); 
+                    mesh.rotation.y = -Math.atan2(end.z-start.z, end.x-start.x);
+                    mesh.castShadow = true; mesh.receiveShadow = true; 
+                    mesh.userData = { type: 'wall', length: dist, name: "Solid Architectural Wall", price: Math.floor(dist * 50) };
+                    this.scene.add(mesh);
+                    return mesh;
+                } else {
+                    // Segmented Bezier subdivision group for bending structures
+                    const group = new THREE.Group();
+                    const dist = start.distanceTo(end);
+                    group.userData = { type: 'wall', length: dist, name: "Bent / Curved Wall", price: Math.floor(dist * 75) };
+                    
+                    const S = 10; // Number of segments along curve
+                    const M = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+                    const D = new THREE.Vector3().subVectors(end, start).normalize();
+                    const N = new THREE.Vector3(-D.z, 0, D.x); // Normal perpendicular in X-Z
+                    const Pc = M.clone().addScaledVector(N, curvature); // Quadratic control coordinate
+
+                    const points = [];
+                    for(let i=0; i<=S; i++) {
+                        const t = i / S;
+                        const pt = new THREE.Vector3()
+                            .addScaledVector(start, (1-t)*(1-t))
+                            .addScaledVector(Pc, 2*(1-t)*t)
+                            .addScaledVector(end, t*t);
+                        points.push(pt);
+                    }
+
+                    for(let i=0; i<S; i++) {
+                        const pA = points[i];
+                        const pB = points[i+1];
+                        const segDist = pA.distanceTo(pB);
+                        const segMesh = new THREE.Mesh(new THREE.BoxGeometry(segDist + 0.1, 10, 0.5), this.matWall.clone());
+                        
+                        // Relative offset positioning within translated group coordinates
+                        const posLocal = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5).sub(M);
+                        segMesh.position.set(posLocal.x, start.y + 5 - M.y, posLocal.z);
+                        segMesh.rotation.y = -Math.atan2(pB.z-pA.z, pB.x-pA.x);
+                        
+                        segMesh.castShadow = true; segMesh.receiveShadow = true;
+                        segMesh.userData.parent = group;
+                        group.add(segMesh);
+                    }
+
+                    group.position.set(M.x, M.y, M.z);
+                    this.scene.add(group);
+                    return group;
+                }
+            },
+
+            generateRoom: function() {
+                const w2 = (parseFloat(document.getElementById('room-width').value) || 20)/2; const l2 = (parseFloat(document.getElementById('room-length').value) || 20)/2;
+                const p1=new THREE.Vector3(-w2,0,-l2), p2=new THREE.Vector3(w2,0,-l2), p3=new THREE.Vector3(w2,0,l2), p4=new THREE.Vector3(-w2,0,l2);
+                this.buildWallMesh(p1,p2); this.buildWallMesh(p2,p3); this.buildWallMesh(p3,p4); this.buildWallMesh(p4,p1);
+                
+                // Register normal walls inside AppState database
+                AppState.walls.push({ start: p1.clone(), end: p2.clone(), curvature: 0, mesh: this.scene.children[this.scene.children.length-4] });
+                AppState.walls.push({ start: p2.clone(), end: p3.clone(), curvature: 0, mesh: this.scene.children[this.scene.children.length-3] });
+                AppState.walls.push({ start: p3.clone(), end: p4.clone(), curvature: 0, mesh: this.scene.children[this.scene.children.length-2] });
+                AppState.walls.push({ start: p4.clone(), end: p1.clone(), curvature: 0, mesh: this.scene.children[this.scene.children.length-1] });
+                
+                showToast("Room Built Automatically!"); switchEditorTab('properties');
+            },
+
+            generateRoof: function() {
+                if(AppState.walls.length < 3) return showToast("Draw at least 3 walls to generate a roof slab", true);
+                let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+                let maxY = 0;
+                AppState.walls.forEach(w => {
+                    minX = Math.min(minX, w.start.x, w.end.x); maxX = Math.max(maxX, w.start.x, w.end.x);
+                    minZ = Math.min(minZ, w.start.z, w.end.z); maxZ = Math.max(maxZ, w.start.z, w.end.z);
+                    maxY = Math.max(maxY, w.start.y + 10);
+                });
+                const w = maxX - minX + 2; const d = maxZ - minZ + 2;
+                const rData = { x: (minX+maxX)/2, y: maxY, z: (minZ+maxZ)/2, w: w, d: d };
+                this.rebuildRoof(rData); showToast("Structural Slab Placed! Select it to adjust height.");
+            },
+            rebuildRoof: function(data) {
+                const mesh = new THREE.Mesh(new THREE.BoxGeometry(data.w, 0.5, data.d), this.matRoof.clone());
+                mesh.position.set(data.x, data.y, data.z); mesh.castShadow = true; mesh.receiveShadow = true;
+                mesh.userData = { type: 'roof', name: 'Concrete Slab / Roof', price: Math.floor(data.w * data.d * 2) };
+                this.scene.add(mesh); AppState.roofs.push({ mesh: mesh, w: data.w, d: data.d }); this.updateCost();
+                
+                if (data.customMaterial) {
+                    mesh.userData.customMaterial = data.customMaterial;
+                    this.applyCustomMaterial(mesh);
+                }
+            },
+
+            spawnFurnitureCenter: function(itemId) { this.rebuildFurniture({ itemId: itemId, x: 0, y: 0, z: 0, rotationY: 0 }); showToast("Item added to center."); },
+            spawnFurnitureAt: function(itemId, pos) { this.rebuildFurniture({ itemId: itemId, x: pos.x, y: pos.y, z: pos.z, rotationY: 0 }); showToast("Item placed!"); },
+            rebuildFurniture: function(data) {
+                const itemDef = ITEM_CATALOG.find(i => i.id === data.itemId);
+                if(!itemDef) return;
+
+                const group = new THREE.Group();
+                group.userData = { type: itemDef.type === 'door' || itemDef.type === 'window' ? itemDef.type : 'furniture', name: itemDef.name, price: itemDef.price };
+                const mainColor = itemDef.color || 0x555555;
+                const scale = itemDef.scale || 1;
+
+                if(itemDef.type === 'sofa') {
+                    const base = new THREE.Mesh(new THREE.BoxGeometry(6, 2, 3), new THREE.MeshStandardMaterial({color: mainColor})); base.position.y = 1;
+                    base.userData.part = 'secondary';
+                    const back = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 0.5), new THREE.MeshStandardMaterial({color: mainColor})); back.position.set(0, 3.5, -1.25);
+                    const arm1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.5, 3), new THREE.MeshStandardMaterial({color: mainColor})); arm1.position.set(-2.75, 2.25, 0);
+                    const arm2 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.5, 3), new THREE.MeshStandardMaterial({color: mainColor})); arm2.position.set(2.75, 2.25, 0);
+                    group.add(base, back, arm1, arm2);
+                } else if (itemDef.type === 'bed') {
+                    const base = new THREE.Mesh(new THREE.BoxGeometry(6, 1.5, 8), new THREE.MeshStandardMaterial({color: 0x8b4513})); base.position.y = 0.75;
+                    const mattress = new THREE.Mesh(new THREE.BoxGeometry(5.8, 1, 7.8), new THREE.MeshStandardMaterial({color: mainColor})); mattress.position.y = 2;
+                    mattress.userData.part = 'secondary';
+                    const pillow = new THREE.Mesh(new THREE.BoxGeometry(4, 0.5, 1.5), new THREE.MeshStandardMaterial({color: 0xffffff})); pillow.position.set(0, 2.75, -3);
+                    group.add(base, mattress, pillow);
+                } else if (itemDef.type === 'chair') {
+                    const seat = new THREE.Mesh(new THREE.BoxGeometry(2, 0.5, 2), new THREE.MeshStandardMaterial({color: mainColor})); seat.position.y = 2;
+                    seat.userData.part = 'secondary';
+                    const back = new THREE.Mesh(new THREE.BoxGeometry(2, 2.5, 0.5), new THREE.MeshStandardMaterial({color: mainColor})); back.position.set(0, 3.5, -1);
+                    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 2), new THREE.MeshStandardMaterial({color: 0x111111})); leg.position.y = 1;
+                    group.add(seat, back, leg);
+                } else if (itemDef.type === 'desk' || itemDef.type === 'table') {
+                    const top = new THREE.Mesh(new THREE.BoxGeometry(6, 0.5, 3), new THREE.MeshStandardMaterial({color: mainColor})); top.position.y = 3;
+                    const l1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3, 0.5), new THREE.MeshStandardMaterial({color: 0x222})); l1.position.set(-2.5, 1.5, -1);
+                    l1.userData.part = 'secondary';
+                    const l2 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3, 0.5), new THREE.MeshStandardMaterial({color: 0x222})); l2.position.set(2.5, 1.5, -1);
+                    l2.userData.part = 'secondary';
+                    const l3 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3, 0.5), new THREE.MeshStandardMaterial({color: 0x222})); l3.position.set(-2.5, 1.5, 1);
+                    l3.userData.part = 'secondary';
+                    const l4 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3, 0.5), new THREE.MeshStandardMaterial({color: 0x222})); l4.position.set(2.5, 1.5, 1);
+                    l4.userData.part = 'secondary';
+                    group.add(top, l1, l2, l3, l4);
+                } else if (itemDef.type === 'wardrobe') {
+                    const box = new THREE.Mesh(new THREE.BoxGeometry(4, 8, 2), new THREE.MeshStandardMaterial({color: mainColor})); box.position.y = 4;
+                    group.add(box);
+                } else if (itemDef.type === 'door') {
+                    const frame = new THREE.Mesh(new THREE.BoxGeometry(4, 8, 0.6), new THREE.MeshStandardMaterial({color: mainColor})); frame.position.y = 4;
+                    const inner = new THREE.Mesh(new THREE.BoxGeometry(3.6, 7.8, 0.7), new THREE.MeshBasicMaterial({color: 0x1a1a2e})); inner.position.y = 3.9;
+                    inner.userData.part = 'secondary';
+                    group.add(frame, inner);
+                } else if (itemDef.type === 'window') {
+                    const frame = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 0.6), new THREE.MeshStandardMaterial({color: 0xdddddd})); frame.position.y = 5;
+                    const glass = new THREE.Mesh(new THREE.BoxGeometry(3.6, 3.6, 0.4), new THREE.MeshStandardMaterial({color: mainColor, transparent: true, opacity: 0.5})); glass.position.y = 5;
+                    glass.userData.part = 'secondary';
+                    group.add(frame, glass);
+                } else if (itemDef.type === 'plant') {
+                    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.6, 1.5, 16), new THREE.MeshStandardMaterial({color: 0xffffff})); pot.position.y = 0.75;
+                    pot.userData.part = 'secondary';
+                    const leaves = new THREE.Mesh(new THREE.SphereGeometry(1.5, 16, 16), new THREE.MeshStandardMaterial({color: mainColor})); leaves.position.y = 2.5;
+                    group.add(pot, leaves);
+                } else {
+                    const box = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), new THREE.MeshStandardMaterial({color: mainColor})); box.position.y = 1.5;
+                    group.add(box);
+                }
+
+                group.scale.set(scale, scale, scale);
+                group.children.forEach(c => { c.castShadow = true; c.receiveShadow = true; c.userData.parent = group; });
+                
+                group.position.set(data.x, data.y, data.z); 
+                group.rotation.y = data.rotationY;
+                group.userData.itemId = data.itemId;
+                this.scene.add(group); AppState.furniture.push({ itemId: data.itemId, mesh: group }); this.updateCost();
+                
+                if (data.customMaterial) {
+                    group.userData.customMaterial = data.customMaterial;
+                    this.applyCustomMaterial(group);
+                }
+            },
+
+            initWalkthrough: function() {
+                this.walkMode = true; this.controls.enabled = false;
+                this.pitchObject.add(this.camera);
+                this.camera.position.set(0, 0, 0); this.camera.rotation.set(0, 0, 0);
+                this.yawObject.position.set(0, this.playerHeight, 20); 
+                this.renderer.domElement.requestPointerLock();
+                this.velocity.set(0,0,0);
+            },
+            
+            updateWalk: function() {
+                if(!this.walkMode) return;
+                const time = performance.now(); const delta = (time - this.prevTime) / 1000;
+                
+                this.velocity.y -= this.gravity * delta;
+                
+                this.velocity.x -= this.velocity.x * 10.0 * delta; 
+                this.velocity.z -= this.velocity.z * 10.0 * delta;
+                
+                this.direction.z = Number(this.moveForward) - Number(this.moveBackward); 
+                this.direction.x = Number(this.moveRight) - Number(this.moveLeft); 
+                this.direction.normalize();
+                
+                let currentSpeed = this.walkSpeed;
+                if (this.isSprinting) currentSpeed *= this.sprintMultiplier;
+
+                if (this.moveForward || this.moveBackward) this.velocity.z -= this.direction.z * currentSpeed * delta;
+                if (this.moveLeft || this.moveRight) this.velocity.x -= this.direction.x * currentSpeed * delta;
+                
+                this.downRaycaster.set(this.yawObject.position, new THREE.Vector3(0, -1, 0));
+                const surfaces = [this.floor, ...AppState.roofs.map(r=>r.mesh)];
+                const downIntersects = this.downRaycaster.intersectObjects(surfaces, true);
+                
+                let groundY = 0;
+                if(downIntersects.length > 0) {
+                    groundY = downIntersects[0].point.y;
+                }
+
+                if (this.yawObject.position.y - this.playerHeight < groundY && this.velocity.y < 0) {
+                    this.velocity.y = 0;
+                    this.yawObject.position.y = groundY + this.playerHeight;
+                    this.canJump = true;
+                }
+
+                let tempPos = this.yawObject.position.clone();
+                tempPos.x += this.velocity.x * delta;
+                tempPos.z += this.velocity.z * delta;
+                
+                let walkDir = new THREE.Vector3(this.velocity.x, 0, this.velocity.z).normalize();
+                if(walkDir.lengthSq() > 0.1) {
+                    this.forwardRaycaster.set(this.yawObject.position, walkDir);
+                    const wallObstacles = AppState.walls.map(w=>w.mesh);
+                    const fwdIntersects = this.forwardRaycaster.intersectObjects(wallObstacles, true);
+                    
+                    if(fwdIntersects.length > 0 && fwdIntersects[0].distance < 2) {
+                        this.velocity.x = 0;
+                        this.velocity.z = 0;
+                    }
+                }
+
+                this.yawObject.translateX(this.velocity.x * delta); 
+                this.yawObject.translateZ(this.velocity.z * delta);
+                this.yawObject.position.y += this.velocity.y * delta;
+                
+                this.prevTime = time;
+            },
+
+            updateCost: function() {
+                let cost = 0;
+                AppState.walls.forEach(w => cost += w.mesh.userData.price);
+                AppState.roofs.forEach(r => cost += r.mesh.userData.price);
+                AppState.furniture.forEach(f => cost += f.mesh.userData.price || 0);
+                AppState.cost = Math.floor(cost);
+                document.getElementById('cost-estimate').innerText = `$${AppState.cost.toLocaleString()}`;
+            },
+
+            animate: function() {
+                requestAnimationFrame(() => this.animate());
+                if(this.walkMode) this.updateWalk(); else if (this.controls) this.controls.update();
+                this.renderer.render(this.scene, this.camera);
+            }
+        };
+
+        function initEngine() { Engine.init(); }
+    </script>
+</body>
+</html>
